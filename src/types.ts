@@ -7,6 +7,8 @@ export interface Fund {
   nameEn: string;
   isZakat: boolean | number;
   balance: number;
+  cashBalance: number;
+  bankBalance: number;
 }
 
 export interface Campaign {

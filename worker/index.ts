@@ -28,7 +28,9 @@ app.get("/api/funds", async (context) => {
   const result = await context.env.DB.prepare(`
     SELECT f.id, f.name_uz AS nameUz, f.name_ru AS nameRu, f.name_en AS nameEn,
       f.is_zakat AS isZakat,
-      COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE -t.amount END), 0) AS balance
+      COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE -t.amount END), 0) AS balance,
+      COALESCE(SUM(CASE WHEN t.method = 'cash' AND t.type = 'income' THEN t.amount WHEN t.method = 'cash' AND t.type = 'expense' THEN -t.amount ELSE 0 END), 0) AS cashBalance,
+      COALESCE(SUM(CASE WHEN t.method = 'bank' AND t.type = 'income' THEN t.amount WHEN t.method = 'bank' AND t.type = 'expense' THEN -t.amount ELSE 0 END), 0) AS bankBalance
     FROM funds f
     LEFT JOIN transactions t ON t.fund_id = f.id AND ${reportable}
     WHERE f.active = 1

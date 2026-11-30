@@ -48,3 +48,15 @@ export const adminMessages = {
   ru: { adminAccounts: "Администраторы", adminAccountsDescription: "Управляйте доступом по Telegram ID.", active: "Активен", deactivateAdmin: "Отключить", noAdmins: "Список администраторов пуст.", adminName: "Имя", telegramId: "Telegram ID", role: "Уровень доступа", addAdmin: "Добавить админа" },
   en: { adminAccounts: "Admin accounts", adminAccountsDescription: "Control admin access using Telegram IDs.", active: "Active", deactivateAdmin: "Deactivate", noAdmins: "No admin accounts are listed.", adminName: "Name", telegramId: "Telegram ID", role: "Access role", addAdmin: "Add admin" },
 } as const;
+
+export const fundSectionMessages = {
+  uz: { dedicatedFunds: "Maxsus jamg'armalar", dedicatedShort: "Maxsus", dedicatedFundsDescription: "Zakot va Ramazon jamg'armalari alohida ko'rsatiladi.", dedicatedBreakdown: "Maxsus jamg'armalar hisoboti", noDedicatedFunds: "Maxsus jamg'armalar faol emas.", seasonalFund: "Mavsumiy" },
+  ru: { dedicatedFunds: "Целевые фонды", dedicatedShort: "Фонды", dedicatedFundsDescription: "Фонды закята и Рамадана показаны отдельно.", dedicatedBreakdown: "Отчёт по целевым фондам", noDedicatedFunds: "Нет активных целевых фондов.", seasonalFund: "Сезонный" },
+  en: { dedicatedFunds: "Dedicated funds", dedicatedShort: "Special", dedicatedFundsDescription: "Zakat and Ramadan funds are shown separately.", dedicatedBreakdown: "Dedicated fund breakdown", noDedicatedFunds: "No dedicated funds are active.", seasonalFund: "Seasonal" },
+} as const;
+
+export const sourceMessages = {
+  uz: { totalFundsAmount: "Jami mablag' miqdori", sources: "Manbalar", cashSource: "Naqd pul", bankSource: "Bank hisobi orqali", cashOnHand: "Naqd puldagi mablag'", bankAccountBalance: "Bank hisobidagi mablag'" },
+  ru: { totalFundsAmount: "Общая сумма средств", sources: "Источники", cashSource: "Наличные", bankSource: "Через банковский счёт", cashOnHand: "Наличные средства", bankAccountBalance: "Средства на банковском счёте" },
+  en: { totalFundsAmount: "Total funds", sources: "Sources", cashSource: "Cash", bankSource: "Through bank account", cashOnHand: "Cash on hand", bankAccountBalance: "Bank account balance" },
+} as const;

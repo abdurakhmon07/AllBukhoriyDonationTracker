@@ -49,6 +49,14 @@ button { font: inherit; }
 .metric-panel { display: flex; flex-direction: column; justify-content: center; gap: 10px; }
 .metric-label { color: #78847d; font-size: 11px; font-weight: 600; }
 .metric-panel > strong { font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.source-balance-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: -12px 0 24px; }
+.source-balance { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 67px; padding: 11px 15px; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+.source-icon { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 6px; }
+.source-icon.cash-source { color: #277957; background: #eaf5ee; }
+.source-icon.bank-source { color: #4a7489; background: #edf4f6; }
+.source-balance > span:nth-child(2) { color: #6f7d74; font-size: 11px; font-weight: 600; }
+.source-balance > strong { color: #2a3a31; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dedicated-source-balances { margin-top: -6px; }
 .positive { color: #148154 !important; }
 .negative { color: #b44f40 !important; }
 .metric-foot { display: flex; align-items: center; gap: 5px; color: #188154; font-size: 10px; }
@@ -73,6 +81,7 @@ button { font: inherit; }
 .fund-symbol-3 { color: #a05249; background: #f8eeeb; }
 .zakat-tag,.fund-tag { display: inline-flex; align-items: center; min-height: 21px; padding: 0 7px; color: #24744f; background: #edf7f0; border-radius: 4px; font-size: 9px; font-weight: 700; }
 .fund-tag { color: #65756b; background: #f1f4f2; }
+.seasonal-tag { display: inline-flex; align-items: center; min-height: 21px; padding: 0 7px; color: #8c6433; background: #faf2e7; border-radius: 4px; font-size: 9px; font-weight: 700; }
 .align-right { text-align: right; }
 .amount-cell { color: #26352c !important; font-variant-numeric: tabular-nums; font-weight: 600; }
 .campaign-section { overflow: hidden; }
@@ -91,6 +100,8 @@ button { font: inherit; }
 .trust-strip { display: flex; align-items: center; gap: 9px; margin-top: 18px; color: #849087; font-size: 10px; }
 .trust-strip svg { color: #418366; }
 .trust-divider { width: 1px; height: 13px; margin: 0 3px; background: #d9e0db; }
+.dedicated-funds-section { margin-top: 17px; }
+.section-description { margin: 6px 0 0; color: #849088; font-size: 11px; }
 .report-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 18px; }
 .report-stats > div { display: flex; flex-direction: column; gap: 11px; padding: 18px 19px; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
 .report-stats span { color: #7c8880; font-size: 11px; font-weight: 600; }
@@ -128,6 +139,7 @@ button { font: inherit; }
 .segmented-control button.income-selected { color: #17784e; }
 .segmented-control button.expense-selected { color: #b05748; }
 .entry-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; margin-top: 22px; }
+.entry-fields > .field-label { min-width: 0; }
 .field-label { display: flex; flex-direction: column; gap: 7px; color: #59665e; font-size: 11px; font-weight: 600; }
 .field-label input,.field-label select,.field-label textarea { width: 100%; min-height: 42px; padding: 0 11px; color: #303e35; background: #fff; border: 1px solid #dfe6e1; border-radius: 5px; outline: none; font: inherit; font-size: 12px; transition: border-color .15s, box-shadow .15s; }
 .field-label textarea { min-height: 84px; padding-top: 10px; resize: vertical; }
@@ -221,6 +233,10 @@ button { font: inherit; }
   .balance-panel { grid-column: 1 / -1; min-height: 128px; }
   .home-columns { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 850px) {
+  .entry-fields { grid-template-columns: minmax(0, 1fr); }
+  .entry-fields .field-wide { grid-column: auto; }
+}
 @media (max-width: 700px) {
   .app-shell { display: block; padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
   .sidebar { display: none; }
@@ -250,6 +266,11 @@ button { font: inherit; }
   .report-stats { grid-template-columns: 1fr; gap: 8px; }
   .report-stats > div { flex-direction: row; align-items: center; justify-content: space-between; padding: 13px 15px; }
   .report-stats strong { font-size: 15px; }
+  .source-balance-grid { gap: 8px; margin-top: -9px; }
+  .source-balance { grid-template-columns: 30px minmax(0, 1fr); gap: 8px; padding: 10px; }
+  .source-icon { width: 29px; height: 29px; }
+  .source-balance > span:nth-child(2) { font-size: 10px; }
+  .source-balance > strong { grid-column: 2; font-size: 12px; }
   .fund-table { min-width: 510px; }
   .campaign-grid { grid-template-columns: 1fr; }
   .campaign-form { padding: 14px; }
@@ -275,6 +296,7 @@ button { font: inherit; }
   .settings-copy { margin-inline: 15px; }
   .recipient-list { margin-inline: 15px; }
   .mobile-nav { position: fixed; z-index: 10; right: 0; bottom: 0; left: 0; display: flex; justify-content: space-around; min-height: calc(61px + env(safe-area-inset-bottom)); padding: 7px 4px env(safe-area-inset-bottom); background: rgba(255,255,255,.96); border-top: 1px solid var(--line); backdrop-filter: blur(12px); }
-  .mobile-nav button { display: flex; width: 20%; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #89948c; font-size: 9px; font-weight: 600; }
+  .mobile-nav button { display: flex; flex: 1; width: auto; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #89948c; font-size: 9px; font-weight: 600; }
+  .mobile-nav button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mobile-nav button.selected { color: var(--green); }
 }
