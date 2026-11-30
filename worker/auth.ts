@@ -63,7 +63,7 @@ async function telegramUserId(initData: string, botToken: string): Promise<numbe
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([key, value]) => `${key}=${value}`)
     .join("\n");
-  const secret = new Uint8Array(await sign(encoder.encode("WebAppData"), botToken));
+  const secret = new Uint8Array(await sign(encoder.encode(botToken), "WebAppData"));
   const expected = new Uint8Array(await sign(secret, checkString));
   if (!equalBytes(expected, suppliedHash)) return null;
 
@@ -86,7 +86,17 @@ export const identifyTelegramUser: MiddlewareHandler<WorkerEnv> = async (context
     telegramId = await telegramUserId(authorization.slice(4), context.env.BOT_TOKEN);
   }
 
-  if (!telegramId) return context.json({ message: "Valid Telegram login is required." }, 401);
+  if (!telegramId) {
+    const publicPaths = ["/api/me", "/api/funds", "/api/campaigns", "/api/reports"];
+    const isPublic = publicPaths.some((path) => context.req.path === path || context.req.path.startsWith(`${path}?`));
+    if (isPublic) {
+      context.set("telegramId", 0);
+      context.set("admin", null);
+      await next();
+      return;
+    }
+    return context.json({ message: "Valid Telegram login is required." }, 401);
+  }
 
   const bootstrapIds = (context.env.INITIAL_OWNER_IDS ?? "")
     .split(",")

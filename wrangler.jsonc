@@ -1,23 +1,30 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "all-buxoriy-masjid",
-  "main": "worker/index.ts",
-  "compatibility_date": "2026-11-30",
-  "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
-  },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "all-buxoriy-masjid",
-      "database_id": "00000000-0000-0000-0000-000000000000",
-      "migrations_dir": "migrations"
-    }
-  ],
-  "vars": {
-    "INITIAL_OWNER_IDS": ""
-  }
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "all-buxoriy-masjid",
+	"main": "worker/index.ts",
+	"compatibility_date": "2026-11-30",
+	"assets": {
+		"directory": "./dist",
+		"binding": "ASSETS",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": [
+			"/api/*"
+		]
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "all-buxoriy-masjid",
+			"database_id": "5cd74eb2-6257-4b87-8139-e4ebba8a7c0d",
+			"migrations_dir": "migrations"
+		},
+		{
+			"binding": "all_buxoriy_masjid",
+			"database_name": "all-buxoriy-masjid",
+			"database_id": "5cd74eb2-6257-4b87-8139-e4ebba8a7c0d"
+		}
+	],
+	"vars": {
+		"INITIAL_OWNER_IDS":"1308594876"
+	}
 }
