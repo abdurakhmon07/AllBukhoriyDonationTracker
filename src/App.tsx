@@ -2,7 +2,6 @@ import { useEffect, useEffectEvent, useState, type FormEvent, type ReactNode } f
 import {
   ArrowDownRight,
   ArrowUpRight,
-  BookOpenText,
   CalendarDays,
   Check,
   ChevronRight,
@@ -17,19 +16,18 @@ import {
   ReceiptText,
   Settings2,
   ShieldCheck,
-  UsersRound,
   Wallet,
   X,
   type LucideIcon,
 } from "lucide-react";
 import { api } from "./api";
-import { adminMessages, campaignMessages, formatWon, fundSectionMessages, localizeFund, localizeTitle, messages, sourceMessages, type Language } from "./i18n";
-import type { AdminAccount, Campaign, Fund, Report, Session, Transaction, ZakatRecipient } from "./types";
+import { adminMessages, campaignMessages, formatWon, localizeFund, localizeTitle, messages, sourceMessages, type Language } from "./i18n";
+import type { AdminAccount, Campaign, Fund, Report, Session, Transaction } from "./types";
 import "./App.css";
 
-type Screen = "home" | "dedicated" | "reports" | "campaigns" | "record" | "history" | "settings";
+type Screen = "home" | "reports" | "campaigns" | "record" | "history" | "settings";
 type EntryType = "income" | "expense";
-type TextSet = (typeof messages)[Language] & (typeof campaignMessages)[Language] & (typeof adminMessages)[Language] & (typeof fundSectionMessages)[Language] & (typeof sourceMessages)[Language];
+type TextSet = (typeof messages)[Language] & (typeof campaignMessages)[Language] & (typeof adminMessages)[Language] & (typeof sourceMessages)[Language];
 
 const today = new Date();
 const monthNow = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
@@ -44,12 +42,6 @@ function formatDate(value: string) {
   return new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(`${value.replace(" ", "T")}Z`));
 }
 
-function isDedicatedFund(fund: Fund) {
-  if (fund.isZakat) return true;
-  const names = [fund.nameUz, fund.nameRu, fund.nameEn].map((name) => name.trim().toLocaleLowerCase());
-  return names.some((name) => ["ramazon", "ramadan", "рамадан"].includes(name));
-}
-
 function App() {
   const [language, setLanguage] = useState<Language>(() => (localStorage.getItem("masjid-language") as Language) || "uz");
   const [screen, setScreen] = useState<Screen>("home");
@@ -58,17 +50,15 @@ function App() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [report, setReport] = useState<Report | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [recipients, setRecipients] = useState<ZakatRecipient[]>([]);
   const [admins, setAdmins] = useState<AdminAccount[]>([]);
   const [month, setMonth] = useState(monthNow);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [entryType, setEntryType] = useState<EntryType>("income");
-  const [recordScope, setRecordScope] = useState<"all" | "dedicated">("all");
   const [correcting, setCorrecting] = useState<Transaction | null>(null);
 
-  const text = { ...messages[language], ...campaignMessages[language], ...adminMessages[language], ...fundSectionMessages[language], ...sourceMessages[language] };
+  const text = { ...messages[language], ...campaignMessages[language], ...adminMessages[language], ...sourceMessages[language] };
   const isAdmin = Boolean(session?.admin);
   const canWrite = session?.admin?.role === "owner" || session?.admin?.role === "treasurer";
 
@@ -83,9 +73,8 @@ function App() {
       setCampaigns(campaignData.campaigns);
       setReport(reportData);
       if (currentSession.admin) {
-        const [historyData, recipientData] = await Promise.all([api.transactions(month), api.recipients()]);
+        const [historyData] = await Promise.all([api.transactions(month)]);
         setTransactions(historyData.transactions);
-        setRecipients(recipientData.recipients);
         if (currentSession.admin.role === "owner") {
           const adminData = await api.admins();
           setAdmins(adminData.admins);
@@ -118,10 +107,9 @@ function App() {
         method: String(formData.get("method")),
         campaignId: formData.get("campaignId") || null,
         purpose: String(formData.get("purpose") ?? ""),
-        recipientId: formData.get("recipientId") || null,
         note: String(formData.get("note") ?? ""),
       });
-      setScreen(recordScope === "dedicated" ? "dedicated" : "home");
+      setScreen("home");
       await refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : text.saveError);
@@ -146,22 +134,6 @@ function App() {
     }
   }
 
-  async function submitRecipient(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const label = new FormData(form).get("label");
-    setBusy(true);
-    try {
-      await api.addRecipient(String(label ?? ""));
-      await refresh();
-      form.reset();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : text.saveError);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function submitCampaign(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
@@ -169,9 +141,7 @@ function App() {
     try {
       await api.createCampaign({
         fundId: Number(formData.get("fundId")),
-        titleUz: formData.get("titleUz"),
-        titleRu: formData.get("titleRu"),
-        titleEn: formData.get("titleEn"),
+        title: formData.get("title"),
         goalAmount: Number(formData.get("goalAmount")),
         startDate: formData.get("startDate"),
       });
@@ -237,7 +207,6 @@ function App() {
     { id: "home", label: text.home, icon: House },
     { id: "reports", label: text.reports, icon: FileBarChart },
     { id: "campaigns", label: text.campaigns, icon: Flag },
-    { id: "dedicated", label: text.dedicatedFunds, icon: BookOpenText },
     ...(isAdmin ? [
       { id: "history" as const, label: text.history, icon: History },
       { id: "settings" as const, label: text.settings, icon: Settings2 },
@@ -259,11 +228,11 @@ function App() {
 
     <main className="main-area">
       <header className="topbar">
-        <div className="breadcrumb"><span>{text.communitySpace}</span><ChevronRight size={14} /><b>{screen === "dedicated" ? text.dedicatedFunds : text[screen]}</b></div>
+        <div className="breadcrumb"><span>{text.communitySpace}</span><ChevronRight size={14} /><b>{text[screen]}</b></div>
         <div className="topbar-actions">
           {import.meta.env.DEV && <span className="dev-indicator"><span />{text.localDemo}</span>}
             {screen !== "record" && <label className="language-select" aria-label={text.language}><span>{language.toUpperCase()}</span><select value={language} onChange={(event) => setLanguage(event.target.value as Language)}><option value="uz">O'zbekcha</option><option value="ru">Русский</option><option value="en">English</option></select></label>}
-          {canWrite && <button className="primary-button top-entry" onClick={() => { setRecordScope(screen === "dedicated" ? "dedicated" : "all"); setEntryType("income"); navigate("record"); }}><Plus size={17} />{text.newEntry}</button>}
+          {canWrite && <button className="primary-button top-entry" onClick={() => { setEntryType("income"); navigate("record"); }}><Plus size={17} />{text.newEntry}</button>}
         </div>
       </header>
 
@@ -271,17 +240,16 @@ function App() {
         {error && <div className="error-banner" role="alert"><CircleAlert size={18} /><span>{error}</span><button aria-label={text.dismiss} onClick={() => setError("")}><X size={16} /></button></div>}
         {loading ? <div className="loading-state"><span className="spinner" />{text.loading}</div> : <>
           {screen === "home" && <HomeScreen funds={funds} report={report} campaigns={campaigns} language={language} text={text} onNavigate={navigate} />}
-          {screen === "dedicated" && <DedicatedFundsScreen funds={funds} report={report} month={month} onMonth={setMonth} language={language} text={text} />}
           {screen === "reports" && <ReportsScreen report={report} month={month} onMonth={setMonth} language={language} text={text} />}
           {screen === "campaigns" && <CampaignsScreen campaigns={campaigns} funds={funds} language={language} canManage={Boolean(canWrite)} busy={busy} onCreate={submitCampaign} onClose={closeCampaign} text={text} />}
-          {screen === "record" && canWrite && <RecordScreen funds={recordScope === "dedicated" ? funds.filter(isDedicatedFund) : funds} campaigns={campaigns} recipients={recipients} language={language} type={entryType} onType={setEntryType} onSubmit={submitEntry} busy={busy} text={text} />}
+          {screen === "record" && canWrite && <RecordScreen funds={funds} campaigns={campaigns} language={language} type={entryType} onType={setEntryType} onSubmit={submitEntry} busy={busy} text={text} />}
           {screen === "history" && isAdmin && <HistoryScreen transactions={transactions} month={month} onMonth={setMonth} language={language} canWrite={Boolean(canWrite)} onCorrect={setCorrecting} text={text} />}
-          {screen === "settings" && isAdmin && <SettingsScreen recipients={recipients} admins={admins} onSubmitRecipient={submitRecipient} onSubmitAdmin={submitAdmin} onAdminActive={setAdminActive} busy={busy} canWrite={Boolean(canWrite)} canManageAdmins={session?.admin?.role === "owner"} text={text} />}
+          {screen === "settings" && isAdmin && <SettingsScreen admins={admins} onSubmitAdmin={submitAdmin} onAdminActive={setAdminActive} busy={busy} text={text} />}
         </>}
       </div>
     </main>
 
-    <nav className="mobile-nav" aria-label={text.navigation}>{navigation.map(({ id, label, icon: Icon }) => <button key={id} className={screen === id ? "selected" : ""} onClick={() => navigate(id)}><Icon size={19} strokeWidth={1.8} /><span>{id === "dedicated" ? text.dedicatedShort : label}</span></button>)}</nav>
+    <nav className="mobile-nav" aria-label={text.navigation}>{navigation.map(({ id, label, icon: Icon }) => <button key={id} className={screen === id ? "selected" : ""} onClick={() => navigate(id)}><Icon size={19} strokeWidth={1.8} /><span>{label}</span></button>)}</nav>
 
     {correcting && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setCorrecting(null); }}>
       <form className="dialog" onSubmit={submitCorrection} aria-labelledby="correction-title">
@@ -299,7 +267,7 @@ function PageIntro({ eyebrow, title, description, right }: { eyebrow: string; ti
 }
 
 function HomeScreen({ funds, report, campaigns, language, text, onNavigate }: { funds: Fund[]; report: Report | null; campaigns: Campaign[]; language: Language; text: TextSet; onNavigate: (screen: Screen) => void }) {
-  const generalFunds = funds.filter((fund) => !isDedicatedFund(fund));
+  const generalFunds = funds;
   const generalFundIds = new Set(generalFunds.map((fund) => fund.id));
   const generalReport = report?.funds.filter((fund) => generalFundIds.has(fund.fundId)) ?? [];
   const totalBalance = generalFunds.reduce((sum, fund) => sum + Number(fund.balance), 0);
@@ -333,37 +301,6 @@ function HomeScreen({ funds, report, campaigns, language, text, onNavigate }: { 
   </>;
 }
 
-function DedicatedFundsScreen({ funds, report, month, onMonth, language, text }: { funds: Fund[]; report: Report | null; month: string; onMonth: (month: string) => void; language: Language; text: TextSet }) {
-  const dedicatedFunds = funds.filter(isDedicatedFund);
-  const dedicatedIds = new Set(dedicatedFunds.map((fund) => fund.id));
-  const monthlyFunds = report?.funds.filter((fund) => dedicatedIds.has(fund.fundId)) ?? [];
-  const balance = dedicatedFunds.reduce((sum, fund) => sum + Number(fund.balance), 0);
-  const cashBalance = dedicatedFunds.reduce((sum, fund) => sum + Number(fund.cashBalance), 0);
-  const bankBalance = dedicatedFunds.reduce((sum, fund) => sum + Number(fund.bankBalance), 0);
-  const income = monthlyFunds.reduce((sum, fund) => sum + Number(fund.income), 0);
-  const expenses = monthlyFunds.reduce((sum, fund) => sum + Number(fund.expenses), 0);
-
-  return <>
-    <PageIntro eyebrow={text.fundManagement} title={text.dedicatedFunds} description={text.dedicatedFundsDescription} right={<label className="month-picker"><CalendarDays size={16} /><span>{monthLabel(month, language)}</span><input aria-label={text.selectMonth} type="month" value={month} onChange={(event) => onMonth(event.target.value)} /></label>} />
-    <div className="report-stats dedicated-stats"><div><span>{text.totalFundsAmount}</span><strong>{formatWon(balance, language)}</strong></div><div><span>{text.monthlyIncome}</span><strong className="positive">{formatWon(income, language)}</strong></div><div><span>{text.monthlyExpenses}</span><strong>{formatWon(expenses, language)}</strong></div></div>
-    <section className="source-balance-grid dedicated-source-balances" aria-label={text.sources}>
-      <div className="source-balance"><span className="source-icon cash-source"><Wallet size={17} /></span><span>{text.cashOnHand}</span><strong>{formatWon(cashBalance, language)}</strong></div>
-      <div className="source-balance"><span className="source-icon bank-source"><Landmark size={17} /></span><span>{text.bankAccountBalance}</span><strong>{formatWon(bankBalance, language)}</strong></div>
-    </section>
-    <section className="data-section report-section"><div className="section-heading"><div><span className="eyebrow">{monthLabel(month, language)}</span><h2>{text.dedicatedBreakdown}</h2></div><span className="report-lock"><ShieldCheck size={15} />{text.verifiedTotals}</span></div>
-      <div className="fund-table-wrap"><table className="fund-table"><thead><tr><th>{text.fund}</th><th className="align-right">{text.balance}</th><th className="align-right">{text.income}</th><th className="align-right">{text.expenses}</th></tr></thead><tbody>
-        {dedicatedFunds.map((fund) => {
-          const monthly = monthlyFunds.find((item) => item.fundId === fund.id);
-          const fundIncome = Number(monthly?.income ?? 0);
-          const fundExpenses = Number(monthly?.expenses ?? 0);
-          return <tr key={fund.id}><td><strong>{localizeFund(fund, language)}</strong><span className={fund.isZakat ? "zakat-tag inline-tag" : "seasonal-tag inline-tag"}>{fund.isZakat ? text.zakatFund : text.seasonalFund}</span></td><td className="align-right amount-cell">{formatWon(Number(fund.balance), language)}</td><td className="align-right amount-cell positive">{formatWon(fundIncome, language)}</td><td className="align-right amount-cell">{formatWon(fundExpenses, language)}</td></tr>;
-        })}
-        {dedicatedFunds.length === 0 && <tr><td colSpan={4} className="empty-cell">{text.noDedicatedFunds}</td></tr>}
-      </tbody><tfoot><tr><th>{text.total}</th><th className="align-right">{formatWon(balance, language)}</th><th className="align-right">{formatWon(income, language)}</th><th className="align-right">{formatWon(expenses, language)}</th></tr></tfoot></table></div>
-    </section>
-  </>;
-}
-
 function ReportsScreen({ report, month, onMonth, language, text }: { report: Report | null; month: string; onMonth: (month: string) => void; language: Language; text: TextSet }) {
   const funds = report?.funds ?? [];
   const income = funds.reduce((sum, fund) => sum + Number(fund.income), 0);
@@ -373,7 +310,7 @@ function ReportsScreen({ report, month, onMonth, language, text }: { report: Rep
     <div className="report-stats"><div><span>{text.totalIncome}</span><strong className="positive">{formatWon(income, language)}</strong></div><div><span>{text.totalExpenses}</span><strong>{formatWon(expenses, language)}</strong></div><div><span>{text.netMovement}</span><strong className={income - expenses >= 0 ? "positive" : "negative"}>{formatWon(income - expenses, language)}</strong></div></div>
     <section className="data-section report-section"><div className="section-heading"><div><span className="eyebrow">{monthLabel(month, language)}</span><h2>{text.fundBreakdown}</h2></div><span className="report-lock"><ShieldCheck size={15} />{text.verifiedTotals}</span></div>
       <div className="fund-table-wrap"><table className="fund-table"><thead><tr><th>{text.fund}</th><th className="align-right">{text.income}</th><th className="align-right">{text.expenses}</th><th className="align-right">{text.net}</th></tr></thead><tbody>
-        {funds.map((fund) => { const net = Number(fund.income) - Number(fund.expenses); const fundLabel = localizeFund({ nameUz: fund.fundName, nameRu: fund.fundNameRu, nameEn: fund.fundNameEn }, language); return <tr key={fund.fundId}><td><strong>{fundLabel}</strong>{fund.isZakat ? <span className="zakat-tag inline-tag">{text.zakatFund}</span> : null}</td><td className="align-right amount-cell positive">{formatWon(Number(fund.income), language)}</td><td className="align-right amount-cell">{formatWon(Number(fund.expenses), language)}</td><td className={`align-right amount-cell ${net >= 0 ? "positive" : "negative"}`}>{formatWon(net, language)}</td></tr>; })}
+        {funds.map((fund) => { const net = Number(fund.income) - Number(fund.expenses); const fundLabel = localizeFund({ nameUz: fund.fundName, nameRu: fund.fundNameRu, nameEn: fund.fundNameEn }, language); return <tr key={fund.fundId}><td><strong>{fundLabel}</strong></td><td className="align-right amount-cell positive">{formatWon(Number(fund.income), language)}</td><td className="align-right amount-cell">{formatWon(Number(fund.expenses), language)}</td><td className={`align-right amount-cell ${net >= 0 ? "positive" : "negative"}`}>{formatWon(net, language)}</td></tr>; })}
         {funds.length === 0 && <tr><td colSpan={4} className="empty-cell">{text.noReport}</td></tr>}
       </tbody><tfoot><tr><th>{text.total}</th><th className="align-right">{formatWon(income, language)}</th><th className="align-right">{formatWon(expenses, language)}</th><th className="align-right">{formatWon(income - expenses, language)}</th></tr></tfoot></table></div>
     </section>
@@ -385,16 +322,15 @@ function CampaignsScreen({ campaigns, funds, language, canManage, busy, onCreate
   const [creating, setCreating] = useState(false);
   return <><PageIntro eyebrow={text.communityGiving} title={text.campaigns} description={text.campaignDescription} right={canManage ? <button className="primary-button" onClick={() => setCreating((value) => !value)}>{creating ? <X size={16} /> : <Plus size={16} />}{creating ? text.cancel : text.createCampaign}</button> : undefined} />
     {creating && <form className="campaign-form" onSubmit={onCreate}><div className="campaign-form-title"><span className="eyebrow">{text.newCampaign}</span><strong>{text.campaignFormHint}</strong></div><div className="campaign-form-grid">
-      <label className="field-label">{text.titleUz}<input name="titleUz" required minLength={2} maxLength={160} /></label><label className="field-label">{text.titleRu}<input name="titleRu" required minLength={2} maxLength={160} /></label><label className="field-label">{text.titleEn}<input name="titleEn" required minLength={2} maxLength={160} /></label>
+      <label className="field-label">{text.campaignTitle}<input name="title" required minLength={2} maxLength={160} /></label>
       <label className="field-label">{text.fund}<select name="fundId" required>{funds.map((fund) => <option key={fund.id} value={fund.id}>{localizeFund(fund, language)}</option>)}</select></label><label className="field-label">{text.goalAmount}<input name="goalAmount" type="number" min="1" step="1" required /></label><label className="field-label">{text.startDate}<input name="startDate" type="date" defaultValue={dateToday} required /></label>
     </div><div className="campaign-form-actions"><span className="form-safe"><ShieldCheck size={15} />{text.wholeNumberOnly}</span><button className="primary-button" disabled={busy || funds.length === 0}><Check size={16} />{busy ? text.saving : text.saveCampaign}</button></div></form>}
     {campaigns.length ? <div className="campaign-grid">{campaigns.map((campaign) => { const raised = Number(campaign.raised); const goal = Number(campaign.goalAmount); const progress = Math.min(100, Math.round((raised / goal) * 100)); return <article className="campaign-card" key={campaign.id}><div className="campaign-card-top"><span className="campaign-emblem"><Flag size={19} /></span><span className="fund-tag">{localizeFund({ nameUz: campaign.fundName, nameRu: campaign.fundNameRu, nameEn: campaign.fundNameEn }, language)}</span></div><h2>{localizeTitle(campaign, language)}</h2><div className="campaign-large-amount">{formatWon(raised, language)} <small>{text.raised}</small></div><div className="progress-track"><span style={{ width: `${progress}%` }} /></div><div className="campaign-row campaign-foot"><span>{progress}% {text.complete}</span><span>{text.goal} {formatWon(goal, language)}</span></div>{canManage && <div className="campaign-admin-actions"><button className="text-button" disabled={busy} onClick={() => onClose(campaign.id, "completed")}><Check size={14} />{text.markCompleted}</button><button className="text-button close-campaign" disabled={busy} onClick={() => onClose(campaign.id, "closed")}><X size={14} />{text.closeCampaign}</button></div>}</article>; })}</div> : !creating ? <div className="empty-state"><span className="empty-icon"><Flag size={25} /></span><h2>{text.noCampaigns}</h2><p>{text.noCampaignsHint}</p></div> : null}
   </>;
 }
 
-function RecordScreen({ funds, campaigns, recipients, language, type, onType, onSubmit, busy, text }: { funds: Fund[]; campaigns: Campaign[]; recipients: ZakatRecipient[]; language: Language; type: EntryType; onType: (type: EntryType) => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void; busy: boolean; text: TextSet }) {
+function RecordScreen({ funds, campaigns, language, type, onType, onSubmit, busy, text }: { funds: Fund[]; campaigns: Campaign[]; language: Language; type: EntryType; onType: (type: EntryType) => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void; busy: boolean; text: TextSet }) {
   const [selectedFund, setSelectedFund] = useState(String(funds[0]?.id ?? ""));
-  const fund = funds.find((item) => String(item.id) === selectedFund);
   const availableCampaigns = campaigns.filter((campaign) => String(campaign.fundId) === selectedFund);
   return <><PageIntro eyebrow={text.adminRecording} title={text.newEntry} description={text.entryDescription} />
     <form className="entry-form" onSubmit={onSubmit}>
@@ -404,11 +340,9 @@ function RecordScreen({ funds, campaigns, recipients, language, type, onType, on
         <label className="field-label">{text.fund}<select name="fundId" value={selectedFund} onChange={(event) => setSelectedFund(event.target.value)} required>{funds.map((item) => <option value={item.id} key={item.id}>{localizeFund(item, language)}</option>)}</select></label>
         <label className="field-label">{text.sources}<select name="method" required><option value="cash">{text.cashSource}</option><option value="bank">{text.bankSource}</option></select></label>
         {type === "income" && availableCampaigns.length > 0 && <label className="field-label">{text.campaignOptional}<select name="campaignId"><option value="">{text.noCampaign}</option>{availableCampaigns.map((campaign) => <option key={campaign.id} value={campaign.id}>{localizeTitle(campaign, language)}</option>)}</select></label>}
-        {type === "expense" && fund?.isZakat && <label className="field-label field-wide">{text.eligibleRecipient}<select name="recipientId" required defaultValue=""><option value="" disabled>{text.chooseRecipient}</option>{recipients.filter((recipient) => recipient.eligible && recipient.active).map((recipient) => <option key={recipient.id} value={recipient.id}>{recipient.label}</option>)}</select><small>{text.zakatRecipientPrivacy}</small></label>}
-        {type === "expense" && !fund?.isZakat && <label className="field-label field-wide">{text.purpose}<input name="purpose" required maxLength={200} placeholder={text.purposePlaceholder} /></label>}
+        {type === "expense" && <label className="field-label field-wide">{text.purpose}<input name="purpose" required maxLength={200} placeholder={text.purposePlaceholder} /></label>}
         <label className="field-label field-wide">{text.noteOptional}<textarea name="note" rows={3} maxLength={500} placeholder={text.notePlaceholder} /></label>
       </div>
-      {type === "expense" && fund?.isZakat && <div className="zakat-notice"><ShieldCheck size={17} /><span>{text.zakatRestriction}</span></div>}
       <div className="form-actions"><span className="form-safe"><ShieldCheck size={15} />{text.immutableNotice}</span><button className="primary-button" disabled={busy || funds.length === 0}>{busy ? text.saving : <><Check size={17} />{text.saveEntry}</>}</button></div>
     </form>
   </>;
@@ -425,16 +359,14 @@ function HistoryScreen({ transactions, month, onMonth, language, canWrite, onCor
   </>;
 }
 
-function SettingsScreen({ recipients, admins, onSubmitRecipient, onSubmitAdmin, onAdminActive, busy, canWrite, canManageAdmins, text }: { recipients: ZakatRecipient[]; admins: AdminAccount[]; onSubmitRecipient: (event: FormEvent<HTMLFormElement>) => void; onSubmitAdmin: (event: FormEvent<HTMLFormElement>) => void; onAdminActive: (telegramId: number, active: boolean) => void; busy: boolean; canWrite: boolean; canManageAdmins: boolean; text: TextSet }) {
+function SettingsScreen({ admins, onSubmitAdmin, onAdminActive, busy, text }: { admins: AdminAccount[]; onSubmitAdmin: (event: FormEvent<HTMLFormElement>) => void; onAdminActive: (telegramId: number, active: boolean) => void; busy: boolean; text: TextSet }) {
   return <><PageIntro eyebrow={text.administration} title={text.settings} description={text.settingsDescription} />
-    <section className="settings-section"><div className="section-heading"><div><span className="eyebrow">{text.zakatFund}</span><h2>{text.eligibleRecipients}</h2></div><span className="settings-count"><UsersRound size={15} />{recipients.filter((recipient) => recipient.active && recipient.eligible).length}</span></div>
-      <p className="settings-copy">{text.recipientsDescription}</p><div className="recipient-list">{recipients.map((recipient) => <div className="recipient-row" key={recipient.id}><span className="recipient-avatar"><UsersRound size={16} /></span><span>{recipient.label}</span><span className={`recipient-status ${recipient.eligible && recipient.active ? "eligible" : "inactive"}`}>{recipient.eligible && recipient.active ? text.eligible : text.inactive}</span></div>)}{recipients.length === 0 && <div className="empty-cell">{text.noRecipients}</div>}</div>
-      {canWrite && <form className="recipient-form" onSubmit={onSubmitRecipient}><label className="field-label">{text.recipientLabel}<input name="label" minLength={2} maxLength={100} required placeholder={text.recipientPlaceholder} /></label><button className="primary-button" disabled={busy}><Plus size={16} />{text.addRecipient}</button></form>}
-    </section><div className="settings-footnote"><ShieldCheck size={16} /><span>{text.recipientPrivate}</span></div>
-    {canManageAdmins && <section className="settings-section admin-settings"><div className="section-heading"><div><span className="eyebrow">{text.administration}</span><h2>{text.adminAccounts}</h2></div><span className="settings-count"><ShieldCheck size={15} />{admins.filter((admin) => admin.active).length}</span></div><p className="settings-copy">{text.adminAccountsDescription}</p>
+    <section className="settings-section">
+      <div className="section-heading"><div><span className="eyebrow">{text.administration}</span><h2>{text.adminAccounts}</h2></div><span className="settings-count"><ShieldCheck size={15} />{admins.filter((admin) => admin.active).length}</span></div>
+      <p className="settings-copy">{text.adminAccountsDescription}</p>
       <div className="recipient-list">{admins.map((admin) => <div className="recipient-row admin-row" key={admin.telegramId}><span className="recipient-avatar"><ShieldCheck size={16} /></span><span className="admin-name">{admin.name}<small>Telegram ID {admin.telegramId}</small></span><span className="admin-role-label">{text.roles[admin.role]}</span><span className={`recipient-status ${admin.active ? "eligible" : "inactive"}`}>{admin.active ? text.active : text.inactive}</span>{Boolean(admin.active) && <button className="deactivate-button" title={text.deactivateAdmin} aria-label={`${text.deactivateAdmin}: ${admin.name}`} disabled={busy || (admin.role === "owner" && admins.filter((item) => item.active && item.role === "owner").length < 2)} onClick={() => onAdminActive(admin.telegramId, false)}><X size={15} /></button>}</div>)}{admins.length === 0 && <div className="empty-cell">{text.noAdmins}</div>}</div>
       <form className="admin-form" onSubmit={onSubmitAdmin}><label className="field-label">{text.adminName}<input name="name" minLength={2} maxLength={100} required /></label><label className="field-label">{text.telegramId}<input name="telegramId" type="number" min="1" step="1" required /></label><label className="field-label">{text.role}<select name="role"><option value="treasurer">{text.roles.treasurer}</option><option value="viewer">{text.roles.viewer}</option><option value="owner">{text.roles.owner}</option></select></label><button className="primary-button" disabled={busy}><Plus size={16} />{text.addAdmin}</button></form>
-    </section>}
+    </section>
   </>;
 }
 

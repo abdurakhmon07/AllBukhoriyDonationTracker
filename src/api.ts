@@ -1,4 +1,4 @@
-import type { AdminAccount, Campaign, Fund, Report, Session, Transaction, ZakatRecipient } from "./types";
+import type { AdminAccount, Campaign, Fund, Report, Session, Transaction } from "./types";
 
 const apiRoot = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 
@@ -39,10 +39,8 @@ export const api = {
   closeCampaign: (id: number, status: "completed" | "closed") => request<{ ok: true }>(`/api/admin/campaigns/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }),
   report: (month: string) => request<Report>(`/api/reports?month=${encodeURIComponent(month)}`),
   transactions: (month: string) => request<{ transactions: Transaction[] }>(`/api/admin/transactions?month=${encodeURIComponent(month)}`),
-  recipients: () => request<{ recipients: ZakatRecipient[] }>("/api/admin/recipients"),
   createTransaction: (entry: Record<string, unknown>) => request<{ id: number }>("/api/admin/transactions", { method: "POST", body: JSON.stringify(entry) }),
   correctTransaction: (id: number, reason: string) => request<{ id: number }>(`/api/admin/transactions/${id}/correct`, { method: "POST", body: JSON.stringify({ reason }) }),
-  addRecipient: (label: string) => request<{ id: number }>("/api/admin/recipients", { method: "POST", body: JSON.stringify({ label }) }),
   admins: () => request<{ admins: AdminAccount[] }>("/api/admin/admins"),
   addAdmin: (admin: { telegramId: number; name: string; role: string }) => request<{ ok: true }>("/api/admin/admins", { method: "POST", body: JSON.stringify(admin) }),
   setAdminActive: (telegramId: number, active: boolean) => request<{ ok: true }>(`/api/admin/admins/${telegramId}`, { method: "PATCH", body: JSON.stringify({ active }) }),

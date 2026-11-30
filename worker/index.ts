@@ -27,7 +27,6 @@ app.get("/api/me", (context) => {
 app.get("/api/funds", async (context) => {
   const result = await context.env.DB.prepare(`
     SELECT f.id, f.name_uz AS nameUz, f.name_ru AS nameRu, f.name_en AS nameEn,
-      f.is_zakat AS isZakat,
       COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE -t.amount END), 0) AS balance,
       COALESCE(SUM(CASE WHEN t.method = 'cash' AND t.type = 'income' THEN t.amount WHEN t.method = 'cash' AND t.type = 'expense' THEN -t.amount ELSE 0 END), 0) AS cashBalance,
       COALESCE(SUM(CASE WHEN t.method = 'bank' AND t.type = 'income' THEN t.amount WHEN t.method = 'bank' AND t.type = 'expense' THEN -t.amount ELSE 0 END), 0) AS bankBalance
@@ -63,19 +62,19 @@ app.post("/api/admin/campaigns", ...roleGate("owner", "treasurer"), async (conte
   const fundId = Number(body?.fundId);
   const goalAmount = Number(body?.goalAmount);
   const startDate = typeof body?.startDate === "string" ? body.startDate : "";
-  const titles = [body?.titleUz, body?.titleRu, body?.titleEn];
+  const title = typeof body?.title === "string" ? body.title.trim() : "";
   if (!Number.isSafeInteger(fundId) || !Number.isSafeInteger(goalAmount) || goalAmount <= 0 ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(startDate) || titles.some((title) => typeof title !== "string" || title.trim().length < 2 || title.trim().length > 160)) {
-    return context.json({ message: "Enter campaign titles, a positive whole-won goal, a fund, and a start date." }, 400);
+      !/^\d{4}-\d{2}-\d{2}$/.test(startDate) || title.length < 2 || title.length > 160) {
+    return context.json({ message: "Enter a campaign title, a positive whole-won goal, a fund, and a start date." }, 400);
   }
   const fund = await context.env.DB.prepare(
     "SELECT id FROM funds WHERE id = ? AND active = 1",
-  ).bind(fundId).first();
+  ).bind(fundId).first<{ id: number }>();
   if (!fund) return context.json({ message: "That fund is not available." }, 400);
   const result = await context.env.DB.prepare(`
     INSERT INTO campaigns (fund_id, title_uz, title_ru, title_en, goal_amount, start_date)
     VALUES (?, ?, ?, ?, ?, ?)
-  `).bind(fundId, ...titles.map((title) => (title as string).trim()), goalAmount, startDate).run();
+  `).bind(fundId, title, title, title, goalAmount, startDate).run();
   return context.json({ id: result.meta.last_row_id }, 201);
 });
 
@@ -97,7 +96,7 @@ app.get("/api/reports", async (context) => {
   if (!isMonth(month)) return context.json({ message: "Month must use YYYY-MM format." }, 400);
   const result = await context.env.DB.prepare(`
     SELECT f.id AS fundId, f.name_uz AS fundName, f.name_ru AS fundNameRu,
-      f.name_en AS fundNameEn, f.is_zakat AS isZakat,
+      f.name_en AS fundNameEn,
       COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) AS income,
       COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS expenses
     FROM funds f
@@ -118,12 +117,11 @@ app.get("/api/admin/transactions", ...roleGate("owner", "treasurer", "viewer"), 
     SELECT t.id, t.type, t.fund_id AS fundId, f.name_uz AS fundName, t.amount, t.method,
       t.purpose, t.note, t.corrects_id AS correctsId, t.created_at AS createdAt,
       f.name_ru AS fundNameRu, f.name_en AS fundNameEn,
-      a.name AS createdBy, r.label AS recipientLabel,
+      a.name AS createdBy,
       EXISTS (SELECT 1 FROM transactions reversal WHERE reversal.corrects_id = t.id) AS hasCorrection
     FROM transactions t
     JOIN funds f ON f.id = t.fund_id
     JOIN admins a ON a.telegram_id = t.created_by
-    LEFT JOIN zakat_recipients r ON r.id = t.recipient_id
     WHERE 1 = 1`;
   const values: (string | number)[] = [];
   if (month) {
@@ -153,24 +151,14 @@ app.post("/api/admin/transactions", ...roleGate("owner", "treasurer"), async (co
   const method = body.method === "cash" || body.method === "bank" ? body.method : null;
   if (!method) return context.json({ message: "Choose cash or bank transfer." }, 400);
   const fund = await context.env.DB.prepare(
-    "SELECT id, is_zakat FROM funds WHERE id = ? AND active = 1",
-  ).bind(fundId).first<{ id: number; is_zakat: number }>();
+    "SELECT id FROM funds WHERE id = ? AND active = 1",
+  ).bind(fundId).first<{ id: number }>();
   if (!fund) return context.json({ message: "That fund is not available." }, 400);
 
   const purpose = typeof body.purpose === "string" ? body.purpose.trim() : "";
   const note = typeof body.note === "string" ? body.note.trim() : "";
-  const recipientId = body.recipientId == null || body.recipientId === "" ? null : Number(body.recipientId);
-  if (body.type === "expense" && !purpose && !fund.is_zakat) {
+  if (body.type === "expense" && !purpose) {
     return context.json({ message: "Add a short purpose for this expense." }, 400);
-  }
-  if (body.type === "expense" && fund.is_zakat) {
-    if (!Number.isSafeInteger(recipientId)) {
-      return context.json({ message: "Choose an eligible zakat recipient." }, 400);
-    }
-    const recipient = await context.env.DB.prepare(
-      "SELECT id FROM zakat_recipients WHERE id = ? AND eligible = 1 AND active = 1",
-    ).bind(recipientId).first();
-    if (!recipient) return context.json({ message: "The selected recipient is not eligible." }, 400);
   }
 
   const campaignId = body.campaignId == null || body.campaignId === "" ? null : Number(body.campaignId);
@@ -184,8 +172,8 @@ app.post("/api/admin/transactions", ...roleGate("owner", "treasurer"), async (co
   }
 
   const result = await context.env.DB.prepare(`
-    INSERT INTO transactions (type, fund_id, campaign_id, amount, method, purpose, note, recipient_id, created_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO transactions (type, fund_id, campaign_id, amount, method, purpose, note, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).bind(
     body.type,
     fundId,
@@ -194,7 +182,6 @@ app.post("/api/admin/transactions", ...roleGate("owner", "treasurer"), async (co
     method,
     purpose || null,
     note || null,
-    recipientId,
     context.get("telegramId"),
   ).run();
   return context.json({ id: result.meta.last_row_id }, 201);
@@ -228,23 +215,6 @@ app.post("/api/admin/transactions/:id/correct", ...roleGate("owner", "treasurer"
     original.id,
     context.get("telegramId"),
   ).run();
-  return context.json({ id: result.meta.last_row_id }, 201);
-});
-
-app.get("/api/admin/recipients", ...roleGate("owner", "treasurer", "viewer"), async (context) => {
-  const result = await context.env.DB.prepare(
-    "SELECT id, label, eligible, active FROM zakat_recipients ORDER BY label",
-  ).all();
-  return context.json({ recipients: result.results ?? [] });
-});
-
-app.post("/api/admin/recipients", ...roleGate("owner", "treasurer"), async (context) => {
-  const body = await context.req.json<{ label?: unknown }>().catch(() => null);
-  const label = typeof body?.label === "string" ? body.label.trim() : "";
-  if (label.length < 2 || label.length > 100) return context.json({ message: "Enter a recipient label (2-100 characters)." }, 400);
-  const result = await context.env.DB.prepare(
-    "INSERT INTO zakat_recipients (label, eligible, active) VALUES (?, 1, 1)",
-  ).bind(label).run();
   return context.json({ id: result.meta.last_row_id }, 201);
 });
 

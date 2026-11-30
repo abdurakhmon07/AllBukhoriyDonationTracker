@@ -5,7 +5,6 @@ export interface Fund {
   nameUz: string;
   nameRu: string;
   nameEn: string;
-  isZakat: boolean | number;
   balance: number;
   cashBalance: number;
   bankBalance: number;
@@ -31,7 +30,6 @@ export interface ReportFund {
   fundName: string;
   fundNameRu: string;
   fundNameEn: string;
-  isZakat: boolean | number;
   income: number;
   expenses: number;
 }
@@ -61,14 +59,6 @@ export interface Transaction {
   hasCorrection: number;
   createdAt: string;
   createdBy: string;
-  recipientLabel: string | null;
-}
-
-export interface ZakatRecipient {
-  id: number;
-  label: string;
-  eligible: boolean | number;
-  active: boolean | number;
 }
 
 export interface AdminAccount {
