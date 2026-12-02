@@ -12,7 +12,15 @@ export interface AdminUser {
 export interface WorkerBindings {
   DB: D1Database;
   ASSETS: Fetcher;
+  /** R2 bucket holding redacted weekly report page images. Weekly reports are off without it. */
+  REPORTS?: R2Bucket;
   BOT_TOKEN?: string;
+  /** Telegram channel for weekly report posts, e.g. @masjid_channel or -100… (secret). */
+  CHANNEL_ID?: string;
+  /** Language of channel posts: uz (default), ru or en. */
+  CHANNEL_LANGUAGE?: string;
+  /** Direct Mini App link used for the channel button, e.g. https://t.me/YourBot/app. */
+  MINI_APP_URL?: string;
   DEV_AUTH_ENABLED?: string;
   DEV_TELEGRAM_ID?: string;
   INITIAL_OWNER_IDS?: string;
@@ -88,8 +96,11 @@ export const identifyTelegramUser: MiddlewareHandler<WorkerEnv> = async (context
   }
 
   if (!telegramId) {
-    const publicPaths = ["/api/me", "/api/funds", "/api/campaigns", "/api/reports"];
-    const isPublic = publicPaths.some((path) => context.req.path === path || context.req.path.startsWith(`${path}?`));
+    // Read-only public data may be viewed without a Telegram login (e.g. page images,
+    // which an <img> tag loads without an Authorization header). Admin routes never match.
+    const publicPaths = ["/api/me", "/api/funds", "/api/campaigns", "/api/reports", "/api/weekly-reports"];
+    const isPublic = context.req.method === "GET" &&
+      publicPaths.some((path) => context.req.path === path || context.req.path.startsWith(`${path}/`));
     if (isPublic) {
       context.set("telegramId", 0);
       context.set("admin", null);

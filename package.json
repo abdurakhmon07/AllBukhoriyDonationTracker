@@ -4,6 +4,10 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "pdfjs:assets": "node scripts/copy-pdfjs-assets.mjs",
+    "predev": "npm run pdfjs:assets",
+    "predev:app": "npm run pdfjs:assets",
+    "prebuild": "npm run pdfjs:assets",
     "dev": "concurrently -k -n worker,app \"wrangler dev --local\" \"vite --host 0.0.0.0\"",
     "dev:app": "vite --host 0.0.0.0",
     "dev:worker": "wrangler dev --local",
@@ -18,6 +22,7 @@
   "dependencies": {
     "hono": "^4.13.23",
     "lucide-react": "^1.84.0",
+    "pdfjs-dist": "^5.7.284",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

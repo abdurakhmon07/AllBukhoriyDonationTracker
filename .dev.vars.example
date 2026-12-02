@@ -1,2 +1,5 @@
 DEV_AUTH_ENABLED=true
 DEV_TELEGRAM_ID=10001
+# Optional, to test channel posting locally (use a TEST bot and a TEST channel):
+# BOT_TOKEN=123456:your-test-bot-token
+# CHANNEL_ID=@your_test_channel

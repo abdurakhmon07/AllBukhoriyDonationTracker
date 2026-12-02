@@ -19,7 +19,19 @@
 			"migrations_dir": "migrations"
 		}
 	],
+	// Redacted weekly report page images. Without this binding, weekly reports switch off.
+	"r2_buckets": [
+		{
+			"binding": "REPORTS",
+			"bucket_name": "all-buxoriy-weekly-reports"
+		}
+	],
+	// Secrets are NOT stored here. Set them with: npx wrangler secret put BOT_TOKEN / CHANNEL_ID
 	"vars": {
-		"INITIAL_OWNER_IDS": "1308594876"
+		"INITIAL_OWNER_IDS": "1308594876",
+		// Language of the channel post: uz, ru or en.
+		"CHANNEL_LANGUAGE": "uz",
+		// Direct Mini App link for the channel button, e.g. https://t.me/YourBot/app (set before deploying).
+		"MINI_APP_URL": "https://t.me/masjidAll_Buxoriy_moliyabot/masjidAll_Buxoriy_moliyabot"
 	}
 }

@@ -1,7 +1,8 @@
 :root { color-scheme: light; --green: #17684d; --ink: #26362d; --muted: #78857d; --line: #e7ece8; --display: 'DM Serif Display', Georgia, serif; }
 #root { width: auto; max-width: none; min-height: 100vh; margin: 0; border: 0; text-align: left; }
 body { min-width: 320px; background: #fbfcfb; }
-button { font: inherit; }
+button { font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; }
+button:disabled { cursor: default; }
 
 .app-shell { min-height: 100vh; display: grid; grid-template-columns: 252px minmax(0, 1fr); }
 .sidebar { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 27px 17px 19px; background: #f7faf8; border-right: 1px solid var(--line); }

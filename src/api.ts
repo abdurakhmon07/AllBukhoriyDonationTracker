@@ -1,4 +1,4 @@
-import type { AdminAccount, Campaign, Fund, Report, Session, Transaction } from "./types";
+import type { AdminAccount, Campaign, Fund, PublishResult, Report, Session, Transaction, WeeklyReport, WeeklyReportDetail, WeeklyReportInput } from "./types";
 
 const apiRoot = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 
@@ -22,7 +22,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     ...init,
     headers: {
       Authorization: `tma ${initData()}`,
-      ...(init.body ? { "Content-Type": "application/json" } : {}),
+      // FormData sets its own multipart Content-Type (with the boundary).
+      ...(typeof init.body === "string" ? { "Content-Type": "application/json" } : {}),
       ...init.headers,
     },
   });
@@ -44,4 +45,15 @@ export const api = {
   admins: () => request<{ admins: AdminAccount[] }>("/api/admin/admins"),
   addAdmin: (admin: { telegramId: number; name: string; role: string }) => request<{ ok: true }>("/api/admin/admins", { method: "POST", body: JSON.stringify(admin) }),
   setAdminActive: (telegramId: number, active: boolean) => request<{ ok: true }>(`/api/admin/admins/${telegramId}`, { method: "PATCH", body: JSON.stringify({ active }) }),
+  weeklyReports: () => request<{ reports: WeeklyReport[] }>("/api/weekly-reports"),
+  weeklyReport: (id: number) => request<WeeklyReportDetail>(`/api/weekly-reports/${id}`),
+  createWeeklyReport: (input: WeeklyReportInput) => request<{ id: number }>("/api/admin/weekly-reports", { method: "POST", body: JSON.stringify(input) }),
+  /** Uploads ONLY the flattened, redacted page images. The original file is never passed here. */
+  uploadWeeklyPages: (id: number, pages: Blob[]) => {
+    const form = new FormData();
+    pages.forEach((page, index) => form.append("pages", page, `page-${index + 1}.jpg`));
+    return request<{ pageCount: number }>(`/api/admin/weekly-reports/${id}/pages`, { method: "POST", body: form });
+  },
+  publishWeeklyReport: (id: number) => request<PublishResult>(`/api/admin/weekly-reports/${id}/publish`, { method: "POST" }),
+  postWeeklyToChannel: (id: number) => request<PublishResult>(`/api/admin/weekly-reports/${id}/post-to-channel`, { method: "POST" }),
 };

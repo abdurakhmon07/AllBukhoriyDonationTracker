@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { identifyTelegramUser, requireRoles, type AdminRole, type WorkerEnv } from "./auth";
+import { postWeeklyReportToChannel } from "./telegram";
 
 const app = new Hono<WorkerEnv>();
 const reportable = `t.corrects_id IS NULL AND NOT EXISTS (
@@ -25,6 +26,7 @@ app.get("/api/me", (context) => {
   return context.json({
     telegramId: context.get("telegramId"),
     admin: admin ? { name: admin.name, role: admin.role } : null,
+    weeklyReportsEnabled: Boolean(context.env.REPORTS),
   });
 });
 
@@ -284,6 +286,284 @@ app.patch("/api/admin/admins/:id", ...roleGate("owner"), async (context) => {
   await context.env.DB.prepare("UPDATE admins SET active = ? WHERE telegram_id = ?")
     .bind(body.active ? 1 : 0, telegramId).run();
   return context.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// Weekly reports: summary numbers + redacted page images (R2). The original document
+// never reaches the server; the Mini App only uploads flattened page images.
+// ---------------------------------------------------------------------------
+
+const WEEKLY_MAX_PAGES = 10;
+const WEEKLY_MAX_PAGE_BYTES = 5 * 1024 * 1024;
+const WEEKLY_MAX_SPAN_DAYS = 31;
+
+const weeklyColumns = `
+  r.id, r.start_date AS startDate, r.end_date AS endDate,
+  r.opening_balance AS openingBalance, r.closing_balance AS closingBalance,
+  r.total_income AS totalIncome, r.total_expense AS totalExpense, r.note,
+  r.page_count AS pageCount, r.corrects_report_id AS correctsReportId,
+  r.published_at AS publishedAt,
+  (SELECT c.id FROM weekly_reports c WHERE c.corrects_report_id = r.id AND c.status = 'published') AS correctedById`;
+
+interface WeeklyReportRow {
+  id: number;
+  startDate: string;
+  endDate: string;
+  openingBalance: number;
+  closingBalance: number;
+  totalIncome: number;
+  totalExpense: number;
+  note: string | null;
+  pageCount: number;
+  correctsReportId: number | null;
+  publishedAt: string | null;
+  correctedById: number | null;
+}
+
+function isDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function positiveId(value: string | undefined): number | null {
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+/** Identifies an image by its first bytes; the client's Content-Type is not trusted. */
+function detectImage(bytes: Uint8Array): { contentType: string; extension: string } | null {
+  const starts = (signature: number[], offset = 0) => signature.every((byte, index) => bytes[offset + index] === byte);
+  if (starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return { contentType: "image/png", extension: "png" };
+  if (starts([0xff, 0xd8, 0xff])) return { contentType: "image/jpeg", extension: "jpg" };
+  if (starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8)) return { contentType: "image/webp", extension: "webp" };
+  return null;
+}
+
+/** Turns a database trigger message into a 409 response body, or null for unexpected errors. */
+function weeklyRuleViolation(error: unknown): string | null {
+  const message = error instanceof Error ? error.message : String(error);
+  const rules = [
+    "Weekly report dates overlap a published report",
+    "Only a published, uncorrected report can be corrected",
+    "Upload the report pages before publishing",
+    "Pages can only be added to a draft report",
+    "Published weekly reports cannot be changed",
+  ];
+  return rules.find((rule) => message.includes(rule)) ?? null;
+}
+
+const STORAGE_MISSING = "Report storage (R2) is not set up yet, so weekly reports are switched off.";
+
+async function postReportToChannel(env: WorkerEnv["Bindings"], reportId: number): Promise<"posted" | "not_configured"> {
+  if (!env.BOT_TOKEN || !env.CHANNEL_ID || !env.REPORTS) return "not_configured";
+  const storage = env.REPORTS;
+  const report = await env.DB.prepare(`SELECT ${weeklyColumns} FROM weekly_reports r WHERE r.id = ? AND r.status = 'published'`)
+    .bind(reportId).first<WeeklyReportRow>();
+  if (!report) throw new Error("Published report not found.");
+  const pageRows = await env.DB.prepare(
+    "SELECT file_key AS fileKey FROM weekly_report_pages WHERE report_id = ? ORDER BY page_number",
+  ).bind(reportId).all<{ fileKey: string }>();
+  const pages = await Promise.all((pageRows.results ?? []).map(async ({ fileKey }) => {
+    const object = await storage.get(fileKey);
+    if (!object) throw new Error(`Page image is missing from storage: ${fileKey}`);
+    return { bytes: await object.arrayBuffer(), contentType: object.httpMetadata?.contentType ?? "image/jpeg" };
+  }));
+  const language = env.CHANNEL_LANGUAGE === "ru" || env.CHANNEL_LANGUAGE === "en" ? env.CHANNEL_LANGUAGE : "uz";
+  await postWeeklyReportToChannel({
+    botToken: env.BOT_TOKEN,
+    chatId: env.CHANNEL_ID,
+    miniAppUrl: env.MINI_APP_URL || undefined,
+    language,
+    report,
+    pages,
+  });
+  return "posted";
+}
+
+app.get("/api/weekly-reports", async (context) => {
+  const result = await context.env.DB.prepare(`
+    SELECT ${weeklyColumns} FROM weekly_reports r
+    WHERE r.status = 'published'
+    ORDER BY r.end_date DESC, r.published_at DESC, r.id DESC
+    LIMIT 200
+  `).all<WeeklyReportRow>();
+  return context.json({ reports: result.results ?? [] });
+});
+
+app.get("/api/weekly-reports/:id", async (context) => {
+  const id = positiveId(context.req.param("id"));
+  if (!id) return context.json({ message: "Report not found." }, 404);
+  const report = await context.env.DB.prepare(
+    `SELECT ${weeklyColumns} FROM weekly_reports r WHERE r.id = ? AND r.status = 'published'`,
+  ).bind(id).first<WeeklyReportRow>();
+  if (!report) return context.json({ message: "Report not found." }, 404);
+  const pages = await context.env.DB.prepare(
+    "SELECT page_number AS pageNumber FROM weekly_report_pages WHERE report_id = ? ORDER BY page_number",
+  ).bind(id).all<{ pageNumber: number }>();
+  return context.json({
+    report,
+    pages: (pages.results ?? []).map(({ pageNumber }) => ({ pageNumber, url: `/api/weekly-reports/${id}/pages/${pageNumber}` })),
+  });
+});
+
+app.get("/api/weekly-reports/:id/pages/:page", async (context) => {
+  const id = positiveId(context.req.param("id"));
+  const page = positiveId(context.req.param("page"));
+  if (!id || !page) return context.json({ message: "Page not found." }, 404);
+  const row = await context.env.DB.prepare(`
+    SELECT p.file_key AS fileKey FROM weekly_report_pages p
+    JOIN weekly_reports r ON r.id = p.report_id
+    WHERE p.report_id = ? AND p.page_number = ? AND r.status = 'published'
+  `).bind(id, page).first<{ fileKey: string }>();
+  if (!row || !context.env.REPORTS) return context.json({ message: "Page not found." }, 404);
+  const object = await context.env.REPORTS.get(row.fileKey);
+  if (!object) return context.json({ message: "Page not found." }, 404);
+  return new Response(object.body, {
+    headers: {
+      "Content-Type": object.httpMetadata?.contentType ?? "image/jpeg",
+      // Published pages never change, so browsers and Telegram may cache them for good.
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+});
+
+app.post("/api/admin/weekly-reports", ...roleGate("owner", "treasurer"), async (context) => {
+  if (!context.env.REPORTS) return context.json({ message: STORAGE_MISSING }, 503);
+  const body = await context.req.json<Record<string, unknown>>().catch(() => null);
+  const startDate = body?.startDate;
+  const endDate = body?.endDate;
+  if (!isDate(startDate) || !isDate(endDate) || endDate < startDate) {
+    return context.json({ message: "Enter a valid week: the end date must be on or after the start date." }, 400);
+  }
+  const spanDays = (Date.parse(endDate) - Date.parse(startDate)) / 86_400_000;
+  if (spanDays > WEEKLY_MAX_SPAN_DAYS) {
+    return context.json({ message: `A report can cover at most ${WEEKLY_MAX_SPAN_DAYS + 1} days.` }, 400);
+  }
+  const amounts = ["openingBalance", "closingBalance", "totalIncome", "totalExpense"].map((key) => body?.[key]);
+  if (!amounts.every((value) => typeof value === "number" && Number.isSafeInteger(value))) {
+    return context.json({ message: "Enter every amount as a whole number of won." }, 400);
+  }
+  const [openingBalance, closingBalance, totalIncome, totalExpense] = amounts as number[];
+  if (totalIncome < 0 || totalExpense < 0) {
+    return context.json({ message: "Income and spending cannot be negative." }, 400);
+  }
+  const note = typeof body?.note === "string" ? body.note.trim() : "";
+  if (note.length > 300) return context.json({ message: "Keep the note under 300 characters." }, 400);
+  const correctsReportId = body?.correctsReportId == null ? null : Number(body.correctsReportId);
+  if (correctsReportId !== null && !(Number.isSafeInteger(correctsReportId) && correctsReportId > 0)) {
+    return context.json({ message: "Choose a valid report to correct." }, 400);
+  }
+  if (correctsReportId !== null && !note) {
+    return context.json({ message: "A correction needs a note explaining what was wrong." }, 400);
+  }
+  try {
+    const result = await context.env.DB.prepare(`
+      INSERT INTO weekly_reports (start_date, end_date, opening_balance, closing_balance,
+        total_income, total_expense, note, corrects_report_id, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(startDate, endDate, openingBalance, closingBalance, totalIncome, totalExpense,
+      note || null, correctsReportId, context.get("telegramId")).run();
+    return context.json({ id: result.meta.last_row_id }, 201);
+  } catch (error) {
+    const rule = weeklyRuleViolation(error);
+    if (rule) return context.json({ message: `${rule}.` }, 409);
+    throw error;
+  }
+});
+
+app.post("/api/admin/weekly-reports/:id/pages", ...roleGate("owner", "treasurer"), async (context) => {
+  const storage = context.env.REPORTS;
+  if (!storage) return context.json({ message: STORAGE_MISSING }, 503);
+  const id = positiveId(context.req.param("id"));
+  if (!id) return context.json({ message: "Draft report not found." }, 404);
+  const draft = await context.env.DB.prepare("SELECT id FROM weekly_reports WHERE id = ? AND status = 'draft'")
+    .bind(id).first<{ id: number }>();
+  if (!draft) return context.json({ message: "Draft report not found, or it is already published." }, 404);
+
+  const declaredLength = Number(context.req.header("Content-Length") ?? 0);
+  if (declaredLength > WEEKLY_MAX_PAGES * WEEKLY_MAX_PAGE_BYTES + 1024 * 1024) {
+    return context.json({ message: "The upload is too large." }, 413);
+  }
+  const form = await context.req.formData().catch(() => null);
+  const files = (form?.getAll("pages") ?? []).filter((entry): entry is File => typeof entry !== "string");
+  if (files.length < 1 || files.length > WEEKLY_MAX_PAGES) {
+    return context.json({ message: `Upload between 1 and ${WEEKLY_MAX_PAGES} page images.` }, 400);
+  }
+
+  const pages: { bytes: Uint8Array; contentType: string; key: string }[] = [];
+  for (const [index, file] of files.entries()) {
+    if (file.size > WEEKLY_MAX_PAGE_BYTES) {
+      return context.json({ message: `Page ${index + 1} is larger than 5 MB.` }, 400);
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const image = detectImage(bytes);
+    if (!image) return context.json({ message: `Page ${index + 1} is not a PNG, JPEG or WebP image.` }, 400);
+    pages.push({ bytes, contentType: image.contentType, key: `weekly/${id}/${crypto.randomUUID()}.${image.extension}` });
+  }
+
+  const previous = await context.env.DB.prepare("SELECT file_key AS fileKey FROM weekly_report_pages WHERE report_id = ?")
+    .bind(id).all<{ fileKey: string }>();
+  await Promise.all(pages.map((page) => storage.put(page.key, page.bytes, {
+    httpMetadata: { contentType: page.contentType },
+  })));
+  try {
+    // One D1 batch = one transaction: the draft's page set is replaced all at once.
+    await context.env.DB.batch([
+      context.env.DB.prepare("DELETE FROM weekly_report_pages WHERE report_id = ?").bind(id),
+      ...pages.map((page, index) => context.env.DB.prepare(
+        "INSERT INTO weekly_report_pages (report_id, page_number, file_key) VALUES (?, ?, ?)",
+      ).bind(id, index + 1, page.key)),
+      context.env.DB.prepare("UPDATE weekly_reports SET page_count = ? WHERE id = ? AND status = 'draft'").bind(pages.length, id),
+    ]);
+  } catch (error) {
+    await storage.delete(pages.map((page) => page.key));
+    const rule = weeklyRuleViolation(error);
+    if (rule) return context.json({ message: `${rule}.` }, 409);
+    throw error;
+  }
+  const oldKeys = (previous.results ?? []).map((row) => row.fileKey);
+  if (oldKeys.length) await storage.delete(oldKeys);
+  return context.json({ pageCount: pages.length }, 201);
+});
+
+app.post("/api/admin/weekly-reports/:id/publish", ...roleGate("owner", "treasurer"), async (context) => {
+  if (!context.env.REPORTS) return context.json({ message: STORAGE_MISSING }, 503);
+  const id = positiveId(context.req.param("id"));
+  if (!id) return context.json({ message: "Draft report not found." }, 404);
+  try {
+    const result = await context.env.DB.prepare(`
+      UPDATE weekly_reports SET status = 'published', published_at = datetime('now')
+      WHERE id = ? AND status = 'draft'
+    `).bind(id).run();
+    if (!result.meta.changes) return context.json({ message: "Draft report not found, or it is already published." }, 404);
+  } catch (error) {
+    const rule = weeklyRuleViolation(error);
+    if (rule) return context.json({ message: `${rule}.` }, 409);
+    throw error;
+  }
+  // The report is published even if the channel post fails; the admin can retry the post.
+  try {
+    const channel = await postReportToChannel(context.env, id);
+    return context.json({ id, channel });
+  } catch (error) {
+    console.error(error);
+    return context.json({ id, channel: "failed", channelError: error instanceof Error ? error.message : "Channel post failed." });
+  }
+});
+
+app.post("/api/admin/weekly-reports/:id/post-to-channel", ...roleGate("owner", "treasurer"), async (context) => {
+  const id = positiveId(context.req.param("id"));
+  if (!id) return context.json({ message: "Report not found." }, 404);
+  try {
+    const channel = await postReportToChannel(context.env, id);
+    if (channel === "not_configured") return context.json({ message: "BOT_TOKEN and CHANNEL_ID must be set to post to the channel." }, 503);
+    return context.json({ id, channel });
+  } catch (error) {
+    console.error(error);
+    return context.json({ message: error instanceof Error ? error.message : "Channel post failed." }, 502);
+  }
 });
 
 app.onError((error, context) => {

@@ -53,6 +53,8 @@ export interface Report {
 export interface Session {
   telegramId: number;
   admin: { name: string; role: AdminRole } | null;
+  /** False until the R2 bucket for report pages is configured on the server. */
+  weeklyReportsEnabled?: boolean;
 }
 
 export interface Transaction {
@@ -78,4 +80,41 @@ export interface AdminAccount {
   role: AdminRole;
   active: boolean | number;
   addedAt: string;
+}
+
+export interface WeeklyReport {
+  id: number;
+  startDate: string;
+  endDate: string;
+  openingBalance: number;
+  closingBalance: number;
+  totalIncome: number;
+  totalExpense: number;
+  note: string | null;
+  pageCount: number;
+  correctsReportId: number | null;
+  correctedById: number | null;
+  publishedAt: string;
+}
+
+export interface WeeklyReportDetail {
+  report: WeeklyReport;
+  pages: { pageNumber: number; url: string }[];
+}
+
+export interface WeeklyReportInput {
+  startDate: string;
+  endDate: string;
+  openingBalance: number;
+  closingBalance: number;
+  totalIncome: number;
+  totalExpense: number;
+  note: string;
+  correctsReportId: number | null;
+}
+
+export interface PublishResult {
+  id: number;
+  channel: "posted" | "not_configured" | "failed";
+  channelError?: string;
 }

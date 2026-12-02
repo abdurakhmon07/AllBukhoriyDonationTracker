@@ -21,13 +21,14 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "./api";
-import { adminMessages, campaignMessages, formatWon, localizeFund, localizeTitle, messages, reportMessages, sourceMessages, type Language } from "./i18n";
-import type { AdminAccount, Campaign, Fund, Report, Session, Transaction } from "./types";
+import { adminMessages, campaignMessages, formatWon, localizeFund, localizeTitle, messages, reportMessages, sourceMessages, weeklyMessages, type Language } from "./i18n";
+import type { AdminAccount, Campaign, Fund, Report, Session, Transaction, WeeklyReport } from "./types";
+import { WeeklyCard, WeeklyCreate, WeeklyDetail, WeeklyList } from "./weekly/WeeklyScreens";
 import "./App.css";
 
-type Screen = "home" | "reports" | "campaigns" | "record" | "history" | "settings";
+type Screen = "home" | "reports" | "campaigns" | "record" | "history" | "settings" | "weekly" | "weeklyNew";
 type EntryType = "income" | "expense";
-type TextSet = (typeof messages)[Language] & (typeof campaignMessages)[Language] & (typeof adminMessages)[Language] & (typeof sourceMessages)[Language] & (typeof reportMessages)[Language];
+type TextSet = (typeof messages)[Language] & (typeof campaignMessages)[Language] & (typeof adminMessages)[Language] & (typeof sourceMessages)[Language] & (typeof reportMessages)[Language] & (typeof weeklyMessages)[Language];
 
 const today = new Date();
 const monthNow = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
@@ -38,13 +39,24 @@ function monthLabel(month: string, language: Language) {
   return new Intl.DateTimeFormat(language, { month: "long", year: "numeric" }).format(new Date(year, value - 1, 1));
 }
 
+/** Report id from the channel button link (?startapp=report_12), if the app was opened that way. */
+const startReportId = (() => {
+  const match = /^report_(\d+)$/.exec(window.Telegram?.WebApp?.initDataUnsafe?.start_param ?? "");
+  return match ? Number(match[1]) : null;
+})();
+
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(`${value.replace(" ", "T")}Z`));
 }
 
 function App() {
   const [language, setLanguage] = useState<Language>(() => (localStorage.getItem("masjid-language") as Language) || "uz");
-  const [screen, setScreen] = useState<Screen>("home");
+  const [screen, setScreen] = useState<Screen>(startReportId ? "weekly" : "home");
+  const [weeklyReports, setWeeklyReports] = useState<WeeklyReport[]>([]);
+  const [weeklyId, setWeeklyId] = useState<number | null>(startReportId);
+  const [correctingWeekly, setCorrectingWeekly] = useState<WeeklyReport | null>(null);
+  const [reportTab, setReportTab] = useState<"weekly" | "monthly">("weekly");
+  const [notice, setNotice] = useState("");
   const [session, setSession] = useState<Session | null>(null);
   const [funds, setFunds] = useState<Fund[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
@@ -58,16 +70,19 @@ function App() {
   const [entryType, setEntryType] = useState<EntryType>("income");
   const [correcting, setCorrecting] = useState<Transaction | null>(null);
 
-  const text = { ...messages[language], ...campaignMessages[language], ...adminMessages[language], ...sourceMessages[language], ...reportMessages[language] };
+  const text = { ...messages[language], ...campaignMessages[language], ...adminMessages[language], ...sourceMessages[language], ...reportMessages[language], ...weeklyMessages[language] };
   const isAdmin = Boolean(session?.admin);
   const canWrite = session?.admin?.role === "owner" || session?.admin?.role === "treasurer";
   const isOwner = session?.admin?.role === "owner";
+  const canPublishWeekly = Boolean(canWrite && session?.weeklyReportsEnabled);
 
   async function refresh() {
     try {
-      const [currentSession, fundData, campaignData, reportData] = await Promise.all([
+      const [currentSession, fundData, campaignData, reportData, weeklyData] = await Promise.all([
         api.me(), api.funds(), api.campaigns(), api.report(month),
+        api.weeklyReports().catch(() => ({ reports: [] as WeeklyReport[] })),
       ]);
+      setWeeklyReports(weeklyData.reports);
       setError("");
       setSession(currentSession);
       setFunds(fundData.funds);
@@ -201,9 +216,31 @@ function App() {
   function navigate(next: Screen) {
     if ((next === "history" || next === "record") && !isAdmin) return;
     if (next === "settings" && !isOwner) return;
+    if (next === "weeklyNew" && !canPublishWeekly) return;
     setError("");
+    setNotice("");
+    window.scrollTo(0, 0);
     setScreen(next);
   }
+
+  function openWeekly(id: number) {
+    setWeeklyId(id);
+    navigate("weekly");
+  }
+
+  function startWeekly(correcting: WeeklyReport | null) {
+    setCorrectingWeekly(correcting);
+    navigate("weeklyNew");
+  }
+
+  async function weeklyPublished(id: number, message: string) {
+    await refresh();
+    openWeekly(id);
+    setNotice(message);
+  }
+
+  const latestWeekly = weeklyReports.find((report) => !report.correctedById) ?? null;
+  const navScreen: Screen = screen === "weekly" || screen === "weeklyNew" ? "reports" : screen;
 
   const navigation: { id: Screen; label: string; icon: LucideIcon }[] = [
     { id: "home", label: text.home, icon: House },
@@ -221,7 +258,7 @@ function App() {
         <span className="brand-mark"><Landmark size={21} strokeWidth={1.8} /></span><span className="brand-name">All-Buxoriy <b>Masjidi</b></span>
       </a>
       <div className="sidebar-caption">{text.communitySpace}</div>
-      <nav className="side-nav" aria-label={text.navigation}>{navigation.map(({ id, label, icon: Icon }) => <button key={id} className={`nav-link ${screen === id ? "active" : ""}`} onClick={() => navigate(id)}><Icon size={18} strokeWidth={1.8} /><span>{label}</span>{screen === id && <span className="nav-active-mark" />}</button>)}</nav>
+      <nav className="side-nav" aria-label={text.navigation}>{navigation.map(({ id, label, icon: Icon }) => <button key={id} className={`nav-link ${navScreen === id ? "active" : ""}`} onClick={() => navigate(id)}><Icon size={18} strokeWidth={1.8} /><span>{label}</span>{navScreen === id && <span className="nav-active-mark" />}</button>)}</nav>
       <div className="sidebar-bottom">
         {session?.admin ? <div className="role-note"><ShieldCheck size={17} /><span>{session.admin.name}<small>{text.roles[session.admin.role]}</small></span></div> : <div className="public-note"><span className="status-dot" />{text.publicView}</div>}
         <p>₩ {text.currencyWon}</p>
@@ -239,10 +276,23 @@ function App() {
       </header>
 
       <div className="page-content">
+        {notice && <div className="notice-banner" role="status"><Check size={18} /><span>{notice}</span><button aria-label={text.dismiss} onClick={() => setNotice("")}><X size={16} /></button></div>}
         {error && <div className="error-banner" role="alert"><CircleAlert size={18} /><span>{error}</span><button aria-label={text.dismiss} onClick={() => setError("")}><X size={16} /></button></div>}
         {loading ? <div className="loading-state"><span className="spinner" />{text.loading}</div> : <>
-          {screen === "home" && <HomeScreen funds={funds} report={report} month={month} campaigns={campaigns} language={language} text={text} onNavigate={navigate} />}
-          {screen === "reports" && <ReportsScreen report={report} month={month} onMonth={setMonth} language={language} text={text} />}
+          {screen === "home" && <HomeScreen funds={funds} report={report} month={month} campaigns={campaigns} language={language} text={text} onNavigate={navigate} weekly={latestWeekly} onOpenWeekly={openWeekly} />}
+          {screen === "reports" && <>
+            <div className="segmented-control report-tabs" role="tablist" aria-label={text.reports}>
+              <button role="tab" aria-selected={reportTab === "weekly"} className={reportTab === "weekly" ? "selected" : ""} onClick={() => setReportTab("weekly")}>{text.weeklyTab}</button>
+              <button role="tab" aria-selected={reportTab === "monthly"} className={reportTab === "monthly" ? "selected" : ""} onClick={() => setReportTab("monthly")}>{text.monthlyTab}</button>
+            </div>
+            {reportTab === "weekly" ? <>
+              <PageIntro eyebrow={text.overview} title={text.weeklyReports} description={text.weeklyReportsDescription} />
+              <WeeklyList reports={weeklyReports} language={language} text={text} canWrite={canPublishWeekly} onOpen={openWeekly} onCreate={() => startWeekly(null)} />
+            </> : <ReportsScreen report={report} month={month} onMonth={setMonth} language={language} text={text} />}
+          </>}
+          {screen === "weekly" && weeklyId !== null && <WeeklyDetail id={weeklyId} language={language} text={text} canWrite={canPublishWeekly} onBack={() => navigate("reports")} onOpen={openWeekly} onCorrect={(item) => startWeekly(item)} />}
+          {screen === "weeklyNew" && canPublishWeekly && <PageIntro eyebrow={text.adminRecording} title={correctingWeekly ? text.publishCorrection : text.weeklyNew} description={text.fileStaysOnPhone} />}
+          {screen === "weeklyNew" && canPublishWeekly && <WeeklyCreate key={correctingWeekly?.id ?? "new"} correcting={correctingWeekly} language={language} text={text} onPublished={(id, message) => void weeklyPublished(id, message)} onCancel={() => navigate("reports")} />}
           {screen === "campaigns" && <CampaignsScreen campaigns={campaigns} funds={funds} language={language} canManage={Boolean(canWrite)} busy={busy} onCreate={submitCampaign} onClose={closeCampaign} text={text} />}
           {screen === "record" && canWrite && <RecordScreen funds={funds} campaigns={campaigns} language={language} type={entryType} onType={setEntryType} onSubmit={submitEntry} busy={busy} text={text} />}
           {screen === "history" && isAdmin && <HistoryScreen transactions={transactions} funds={funds} month={month} onMonth={setMonth} language={language} canWrite={Boolean(canWrite)} onCorrect={setCorrecting} text={text} />}
@@ -251,7 +301,7 @@ function App() {
       </div>
     </main>
 
-    <nav className="mobile-nav" aria-label={text.navigation}>{navigation.map(({ id, label, icon: Icon }) => <button key={id} className={screen === id ? "selected" : ""} onClick={() => navigate(id)}><Icon size={19} strokeWidth={1.8} /><span>{label}</span></button>)}</nav>
+    <nav className="mobile-nav" aria-label={text.navigation}>{navigation.map(({ id, label, icon: Icon }) => <button key={id} className={navScreen === id ? "selected" : ""} aria-current={navScreen === id ? "page" : undefined} onClick={() => navigate(id)}><Icon size={19} strokeWidth={1.8} /><span>{label}</span></button>)}</nav>
 
     {correcting && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setCorrecting(null); }}>
       <form className="dialog" onSubmit={submitCorrection} aria-labelledby="correction-title">
@@ -268,7 +318,7 @@ function PageIntro({ eyebrow, title, description, right }: { eyebrow: string; ti
   return <div className="page-intro"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>{right}</div>;
 }
 
-function HomeScreen({ funds, report, month, campaigns, language, text, onNavigate }: { funds: Fund[]; report: Report | null; month: string; campaigns: Campaign[]; language: Language; text: TextSet; onNavigate: (screen: Screen) => void }) {
+function HomeScreen({ funds, report, month, campaigns, language, text, onNavigate, weekly, onOpenWeekly }: { weekly: WeeklyReport | null; onOpenWeekly: (id: number) => void; funds: Fund[]; report: Report | null; month: string; campaigns: Campaign[]; language: Language; text: TextSet; onNavigate: (screen: Screen) => void }) {
   const generalFunds = funds;
   const generalFundIds = new Set(generalFunds.map((fund) => fund.id));
   const generalReport = report?.funds.filter((fund) => generalFundIds.has(fund.fundId)) ?? [];
@@ -278,6 +328,7 @@ function HomeScreen({ funds, report, month, campaigns, language, text, onNavigat
   const monthlyIncome = generalReport.reduce((sum, fund) => sum + Number(fund.income), 0);
   const monthlyExpenses = generalReport.reduce((sum, fund) => sum + Number(fund.expenses), 0);
   return <>
+    {weekly && <WeeklyCard report={weekly} language={language} text={text} onOpen={onOpenWeekly} />}
     <PageIntro eyebrow={text.overview} title={text.welcomeTitle} description={text.welcomeDescription} right={<span className="today-pill"><CalendarDays size={15} />{new Intl.DateTimeFormat(language === "uz" ? "uz-UZ" : language === "ru" ? "ru-RU" : "en-US", { dateStyle: "medium" }).format(today)}</span>} />
     <section className="overview-grid" aria-label={text.financialOverview}>
       <div className="balance-panel"><div className="balance-top"><span>{text.totalFundsAmount}</span><span className="balance-icon"><Wallet size={19} /></span></div><strong>{formatWon(totalBalance, language)}</strong><span className="balance-foot"><span className="status-dot" />{text.acrossFunds.replace("{count}", String(generalFunds.length))}</span></div>
