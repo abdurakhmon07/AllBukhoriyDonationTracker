@@ -51,10 +51,11 @@ src/
 
 - Fund balances, campaign totals, and monthly reports are calculated from transactions.
 - Transactions cannot be updated or deleted. Corrections append one equal, opposite entry and preserve the original.
-- Database triggers reject malformed/duplicate corrections and zakat expenses without an active eligible recipient.
+- Database triggers reject edits, deletes, and malformed or duplicate corrections.
+- Months are counted in Korea time (UTC+9); timestamps are stored in UTC.
 - Only owners and treasurers can record or correct transactions. Viewers can read admin history. Only owners can manage admin accounts.
 - The final active owner cannot be deactivated or demoted.
-- Recipient labels and transaction history are only returned through admin routes.
+- Full transaction history (notes, admin names) is only returned through admin routes. Public reports show monthly totals and spending purposes only.
 
 ## First-Run Deployment Notes
 

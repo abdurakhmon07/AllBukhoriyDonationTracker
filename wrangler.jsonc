@@ -17,14 +17,9 @@
 			"database_name": "all-buxoriy-masjid",
 			"database_id": "5cd74eb2-6257-4b87-8139-e4ebba8a7c0d",
 			"migrations_dir": "migrations"
-		},
-		{
-			"binding": "all_buxoriy_masjid",
-			"database_name": "all-buxoriy-masjid",
-			"database_id": "5cd74eb2-6257-4b87-8139-e4ebba8a7c0d"
 		}
 	],
 	"vars": {
-		"INITIAL_OWNER_IDS":"1308594876"
+		"INITIAL_OWNER_IDS": "1308594876"
 	}
 }

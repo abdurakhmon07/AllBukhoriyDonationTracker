@@ -6,6 +6,10 @@ const reportable = `t.corrects_id IS NULL AND NOT EXISTS (
   SELECT 1 FROM transactions correction WHERE correction.corrects_id = t.id
 )`;
 
+// Timestamps are stored in UTC; months are counted in Korea time (UTC+9) so an entry
+// made on the 1st at 08:00 KST lands in the right month.
+const koreaMonth = (column: string) => `strftime('%Y-%m', ${column}, '+9 hours')`;
+
 function isMonth(value: string): boolean {
   return /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
 }
@@ -101,11 +105,21 @@ app.get("/api/reports", async (context) => {
       COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS expenses
     FROM funds f
     LEFT JOIN transactions t ON t.fund_id = f.id
-      AND strftime('%Y-%m', t.created_at) = ? AND ${reportable}
+      AND ${koreaMonth("t.created_at")} = ? AND ${reportable}
     WHERE f.active = 1
     GROUP BY f.id ORDER BY f.id
   `).bind(month).all();
-  return context.json({ month, funds: result.results ?? [] });
+  // Public spending items: what the money was spent on. Corrected entries are left out,
+  // and no notes or admin names are exposed here.
+  const spending = await context.env.DB.prepare(`
+    SELECT t.id, t.amount, t.purpose, t.created_at AS createdAt,
+      f.name_uz AS fundName, f.name_ru AS fundNameRu, f.name_en AS fundNameEn
+    FROM transactions t
+    JOIN funds f ON f.id = t.fund_id
+    WHERE t.type = 'expense' AND ${koreaMonth("t.created_at")} = ? AND ${reportable}
+    ORDER BY t.created_at DESC, t.id DESC
+  `).bind(month).all();
+  return context.json({ month, funds: result.results ?? [], spending: spending.results ?? [] });
 });
 
 app.get("/api/admin/transactions", ...roleGate("owner", "treasurer", "viewer"), async (context) => {
@@ -125,7 +139,7 @@ app.get("/api/admin/transactions", ...roleGate("owner", "treasurer", "viewer"), 
     WHERE 1 = 1`;
   const values: (string | number)[] = [];
   if (month) {
-    query += " AND strftime('%Y-%m', t.created_at) = ?";
+    query += ` AND ${koreaMonth("t.created_at")} = ?`;
     values.push(month);
   }
   if (type) {

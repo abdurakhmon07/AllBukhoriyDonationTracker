@@ -21,13 +21,13 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "./api";
-import { adminMessages, campaignMessages, formatWon, localizeFund, localizeTitle, messages, sourceMessages, type Language } from "./i18n";
+import { adminMessages, campaignMessages, formatWon, localizeFund, localizeTitle, messages, reportMessages, sourceMessages, type Language } from "./i18n";
 import type { AdminAccount, Campaign, Fund, Report, Session, Transaction } from "./types";
 import "./App.css";
 
 type Screen = "home" | "reports" | "campaigns" | "record" | "history" | "settings";
 type EntryType = "income" | "expense";
-type TextSet = (typeof messages)[Language] & (typeof campaignMessages)[Language] & (typeof adminMessages)[Language] & (typeof sourceMessages)[Language];
+type TextSet = (typeof messages)[Language] & (typeof campaignMessages)[Language] & (typeof adminMessages)[Language] & (typeof sourceMessages)[Language] & (typeof reportMessages)[Language];
 
 const today = new Date();
 const monthNow = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
@@ -58,9 +58,10 @@ function App() {
   const [entryType, setEntryType] = useState<EntryType>("income");
   const [correcting, setCorrecting] = useState<Transaction | null>(null);
 
-  const text = { ...messages[language], ...campaignMessages[language], ...adminMessages[language], ...sourceMessages[language] };
+  const text = { ...messages[language], ...campaignMessages[language], ...adminMessages[language], ...sourceMessages[language], ...reportMessages[language] };
   const isAdmin = Boolean(session?.admin);
   const canWrite = session?.admin?.role === "owner" || session?.admin?.role === "treasurer";
+  const isOwner = session?.admin?.role === "owner";
 
   async function refresh() {
     try {
@@ -91,7 +92,7 @@ function App() {
 
   const loadLatest = useEffectEvent(() => refresh());
 
-  useEffect(() => { void loadLatest(); }, [month, language]);
+  useEffect(() => { void loadLatest(); }, [month]);
   useEffect(() => { localStorage.setItem("masjid-language", language); }, [language]);
 
   async function submitEntry(event: FormEvent<HTMLFormElement>) {
@@ -198,7 +199,8 @@ function App() {
   }
 
   function navigate(next: Screen) {
-    if ((next === "history" || next === "settings" || next === "record") && !isAdmin) return;
+    if ((next === "history" || next === "record") && !isAdmin) return;
+    if (next === "settings" && !isOwner) return;
     setError("");
     setScreen(next);
   }
@@ -209,8 +211,8 @@ function App() {
     { id: "campaigns", label: text.campaigns, icon: Flag },
     ...(isAdmin ? [
       { id: "history" as const, label: text.history, icon: History },
-      { id: "settings" as const, label: text.settings, icon: Settings2 },
     ] : []),
+    ...(isOwner ? [{ id: "settings" as const, label: text.settings, icon: Settings2 }] : []),
   ];
 
   return <div className="app-shell">
@@ -239,12 +241,12 @@ function App() {
       <div className="page-content">
         {error && <div className="error-banner" role="alert"><CircleAlert size={18} /><span>{error}</span><button aria-label={text.dismiss} onClick={() => setError("")}><X size={16} /></button></div>}
         {loading ? <div className="loading-state"><span className="spinner" />{text.loading}</div> : <>
-          {screen === "home" && <HomeScreen funds={funds} report={report} campaigns={campaigns} language={language} text={text} onNavigate={navigate} />}
+          {screen === "home" && <HomeScreen funds={funds} report={report} month={month} campaigns={campaigns} language={language} text={text} onNavigate={navigate} />}
           {screen === "reports" && <ReportsScreen report={report} month={month} onMonth={setMonth} language={language} text={text} />}
           {screen === "campaigns" && <CampaignsScreen campaigns={campaigns} funds={funds} language={language} canManage={Boolean(canWrite)} busy={busy} onCreate={submitCampaign} onClose={closeCampaign} text={text} />}
           {screen === "record" && canWrite && <RecordScreen funds={funds} campaigns={campaigns} language={language} type={entryType} onType={setEntryType} onSubmit={submitEntry} busy={busy} text={text} />}
-          {screen === "history" && isAdmin && <HistoryScreen transactions={transactions} month={month} onMonth={setMonth} language={language} canWrite={Boolean(canWrite)} onCorrect={setCorrecting} text={text} />}
-          {screen === "settings" && isAdmin && <SettingsScreen admins={admins} onSubmitAdmin={submitAdmin} onAdminActive={setAdminActive} busy={busy} text={text} />}
+          {screen === "history" && isAdmin && <HistoryScreen transactions={transactions} funds={funds} month={month} onMonth={setMonth} language={language} canWrite={Boolean(canWrite)} onCorrect={setCorrecting} text={text} />}
+          {screen === "settings" && isOwner && <SettingsScreen admins={admins} onSubmitAdmin={submitAdmin} onAdminActive={setAdminActive} busy={busy} text={text} />}
         </>}
       </div>
     </main>
@@ -266,7 +268,7 @@ function PageIntro({ eyebrow, title, description, right }: { eyebrow: string; ti
   return <div className="page-intro"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>{right}</div>;
 }
 
-function HomeScreen({ funds, report, campaigns, language, text, onNavigate }: { funds: Fund[]; report: Report | null; campaigns: Campaign[]; language: Language; text: TextSet; onNavigate: (screen: Screen) => void }) {
+function HomeScreen({ funds, report, month, campaigns, language, text, onNavigate }: { funds: Fund[]; report: Report | null; month: string; campaigns: Campaign[]; language: Language; text: TextSet; onNavigate: (screen: Screen) => void }) {
   const generalFunds = funds;
   const generalFundIds = new Set(generalFunds.map((fund) => fund.id));
   const generalReport = report?.funds.filter((fund) => generalFundIds.has(fund.fundId)) ?? [];
@@ -279,8 +281,8 @@ function HomeScreen({ funds, report, campaigns, language, text, onNavigate }: { 
     <PageIntro eyebrow={text.overview} title={text.welcomeTitle} description={text.welcomeDescription} right={<span className="today-pill"><CalendarDays size={15} />{new Intl.DateTimeFormat(language === "uz" ? "uz-UZ" : language === "ru" ? "ru-RU" : "en-US", { dateStyle: "medium" }).format(today)}</span>} />
     <section className="overview-grid" aria-label={text.financialOverview}>
       <div className="balance-panel"><div className="balance-top"><span>{text.totalFundsAmount}</span><span className="balance-icon"><Wallet size={19} /></span></div><strong>{formatWon(totalBalance, language)}</strong><span className="balance-foot"><span className="status-dot" />{text.acrossFunds.replace("{count}", String(generalFunds.length))}</span></div>
-      <div className="metric-panel"><span className="metric-label">{text.monthlyIncome}</span><strong className="positive">{formatWon(monthlyIncome, language)}</strong><span className="metric-foot"><ArrowDownRight size={15} />{text.monthlySummary}</span></div>
-      <div className="metric-panel"><span className="metric-label">{text.monthlyExpenses}</span><strong>{formatWon(monthlyExpenses, language)}</strong><span className="metric-foot muted"><ArrowUpRight size={15} />{text.monthlySummary}</span></div>
+      <div className="metric-panel"><span className="metric-label">{text.monthlyIncome}</span><strong className="positive">{formatWon(monthlyIncome, language)}</strong><span className="metric-foot"><ArrowDownRight size={15} />{monthLabel(month, language)}</span></div>
+      <div className="metric-panel"><span className="metric-label">{text.monthlyExpenses}</span><strong>{formatWon(monthlyExpenses, language)}</strong><span className="metric-foot muted"><ArrowUpRight size={15} />{monthLabel(month, language)}</span></div>
     </section>
     <section className="source-balance-grid" aria-label={text.sources}>
       <div className="source-balance"><span className="source-icon cash-source"><Wallet size={17} /></span><span>{text.cashOnHand}</span><strong>{formatWon(cashBalance, language)}</strong></div>
@@ -313,6 +315,9 @@ function ReportsScreen({ report, month, onMonth, language, text }: { report: Rep
         {funds.map((fund) => { const net = Number(fund.income) - Number(fund.expenses); const fundLabel = localizeFund({ nameUz: fund.fundName, nameRu: fund.fundNameRu, nameEn: fund.fundNameEn }, language); return <tr key={fund.fundId}><td><strong>{fundLabel}</strong></td><td className="align-right amount-cell positive">{formatWon(Number(fund.income), language)}</td><td className="align-right amount-cell">{formatWon(Number(fund.expenses), language)}</td><td className={`align-right amount-cell ${net >= 0 ? "positive" : "negative"}`}>{formatWon(net, language)}</td></tr>; })}
         {funds.length === 0 && <tr><td colSpan={4} className="empty-cell">{text.noReport}</td></tr>}
       </tbody><tfoot><tr><th>{text.total}</th><th className="align-right">{formatWon(income, language)}</th><th className="align-right">{formatWon(expenses, language)}</th><th className="align-right">{formatWon(income - expenses, language)}</th></tr></tfoot></table></div>
+    </section>
+    <section className="data-section report-section"><div className="section-heading"><div><span className="eyebrow">{monthLabel(month, language)}</span><h2>{text.spendingItems}</h2></div></div>
+      <div className="transaction-list">{(report?.spending ?? []).map((item) => <article className="transaction-row" key={item.id}><span className="transaction-icon expense"><ArrowUpRight size={18} /></span><div className="transaction-description"><strong>{item.purpose}</strong><span>{localizeFund({ nameUz: item.fundName, nameRu: item.fundNameRu, nameEn: item.fundNameEn }, language)} · {formatDate(item.createdAt)}</span></div><div className="transaction-amount"><strong>−{formatWon(Number(item.amount), language)}</strong></div></article>)}{(report?.spending ?? []).length === 0 && <div className="empty-cell">{text.noSpending}</div>}</div>
     </section>
     <p className="report-footnote"><ShieldCheck size={15} />{text.correctionsExcluded}</p>
   </>;
@@ -348,11 +353,12 @@ function RecordScreen({ funds, campaigns, language, type, onType, onSubmit, busy
   </>;
 }
 
-function HistoryScreen({ transactions, month, onMonth, language, canWrite, onCorrect, text }: { transactions: Transaction[]; month: string; onMonth: (month: string) => void; language: Language; canWrite: boolean; onCorrect: (transaction: Transaction) => void; text: TextSet }) {
+function HistoryScreen({ transactions, funds, month, onMonth, language, canWrite, onCorrect, text }: { transactions: Transaction[]; funds: Fund[]; month: string; onMonth: (month: string) => void; language: Language; canWrite: boolean; onCorrect: (transaction: Transaction) => void; text: TextSet }) {
   const [filter, setFilter] = useState("all");
-  const visible = transactions.filter((transaction) => filter === "all" || transaction.type === filter);
+  const [fundFilter, setFundFilter] = useState("all");
+  const visible = transactions.filter((transaction) => (filter === "all" || transaction.type === filter) && (fundFilter === "all" || String(transaction.fundId) === fundFilter));
   return <><PageIntro eyebrow={text.adminRecording} title={text.transactionHistory} description={text.historyDescription} right={<label className="month-picker"><CalendarDays size={16} /><span>{monthLabel(month, language)}</span><input aria-label={text.selectMonth} type="month" value={month} onChange={(event) => onMonth(event.target.value)} /></label>} />
-    <section className="data-section history-section"><div className="table-toolbar"><div className="segmented-control compact" role="group" aria-label={text.filterType}><button className={filter === "all" ? "selected" : ""} onClick={() => setFilter("all")}>{text.all}</button><button className={filter === "income" ? "selected income-selected" : ""} onClick={() => setFilter("income")}>{text.income}</button><button className={filter === "expense" ? "selected expense-selected" : ""} onClick={() => setFilter("expense")}>{text.expense}</button></div><span className="result-count">{visible.length} {text.entries}</span></div>
+    <section className="data-section history-section"><div className="table-toolbar"><div className="segmented-control compact" role="group" aria-label={text.filterType}><button className={filter === "all" ? "selected" : ""} onClick={() => setFilter("all")}>{text.all}</button><button className={filter === "income" ? "selected income-selected" : ""} onClick={() => setFilter("income")}>{text.income}</button><button className={filter === "expense" ? "selected expense-selected" : ""} onClick={() => setFilter("expense")}>{text.expense}</button></div><select className="fund-filter" aria-label={text.fund} value={fundFilter} onChange={(event) => setFundFilter(event.target.value)}><option value="all">{text.allFunds}</option>{funds.map((fund) => <option key={fund.id} value={fund.id}>{localizeFund(fund, language)}</option>)}</select><span className="result-count">{visible.length} {text.entries}</span></div>
       <div className="transaction-list">{visible.map((transaction) => { const fundLabel = localizeFund({ nameUz: transaction.fundName, nameRu: transaction.fundNameRu, nameEn: transaction.fundNameEn }, language); return <article className="transaction-row" key={transaction.id}><span className={`transaction-icon ${transaction.type}`}>{transaction.type === "income" ? <ArrowDownRight size={18} /> : <ArrowUpRight size={18} />}</span><div className="transaction-description"><strong>{transaction.purpose || (transaction.correctsId ? `${text.correction} #${transaction.correctsId}` : fundLabel)}</strong><span>{fundLabel} · {formatDate(transaction.createdAt)} · {transaction.createdBy}</span>{transaction.note && <small>{transaction.note}</small>}</div><div className="transaction-amount"><strong className={transaction.type === "income" ? "positive" : ""}>{transaction.type === "income" ? "+" : "−"}{formatWon(transaction.amount, language)}</strong><span>{transaction.correctsId ? text.correction : transaction.method === "bank" ? text.bankTransfer : transaction.method === "cash" ? text.cash : text.reversal}</span></div>{canWrite && !transaction.correctsId && !transaction.hasCorrection && <button className="text-button correction-button" onClick={() => onCorrect(transaction)}>{text.correct}</button>}{transaction.hasCorrection && <span className="corrected-tag"><Check size={13} />{text.corrected}</span>}</article>; })}{visible.length === 0 && <div className="empty-cell">{text.noTransactions}</div>}</div>
       <div className="history-footer"><ShieldCheck size={15} />{text.historyImmutable}</div>
     </section>

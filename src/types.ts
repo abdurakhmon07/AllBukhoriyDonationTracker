@@ -34,9 +34,20 @@ export interface ReportFund {
   expenses: number;
 }
 
+export interface SpendingItem {
+  id: number;
+  amount: number;
+  purpose: string | null;
+  createdAt: string;
+  fundName: string;
+  fundNameRu: string;
+  fundNameEn: string;
+}
+
 export interface Report {
   month: string;
   funds: ReportFund[];
+  spending: SpendingItem[];
 }
 
 export interface Session {

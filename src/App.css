@@ -79,7 +79,7 @@ button { font: inherit; }
 .fund-symbol-1 { color: #a76b28; background: #fbf2e7; }
 .fund-symbol-2 { color: #477a93; background: #edf4f6; }
 .fund-symbol-3 { color: #a05249; background: #f8eeeb; }
-.zakat-tag,.fund-tag { display: inline-flex; align-items: center; min-height: 21px; padding: 0 7px; color: #24744f; background: #edf7f0; border-radius: 4px; font-size: 9px; font-weight: 700; }
+.fund-tag { display: inline-flex; align-items: center; min-height: 21px; padding: 0 7px; color: #24744f; background: #edf7f0; border-radius: 4px; font-size: 9px; font-weight: 700; }
 .fund-tag { color: #65756b; background: #f1f4f2; }
 .seasonal-tag { display: inline-flex; align-items: center; min-height: 21px; padding: 0 7px; color: #8c6433; background: #faf2e7; border-radius: 4px; font-size: 9px; font-weight: 700; }
 .align-right { text-align: right; }
@@ -151,8 +151,6 @@ button { font: inherit; }
 .amount-input > span { position: absolute; left: 12px; top: 50%; color: #68776d; font-size: 16px; transform: translateY(-50%); }
 .amount-input input { min-height: 52px; padding-left: 31px; font-size: 19px; font-weight: 600; }
 .amount-input input::-webkit-inner-spin-button,.amount-input input::-webkit-outer-spin-button { margin: 0; -webkit-appearance: none; }
-.zakat-notice { display: flex; align-items: flex-start; gap: 8px; margin-top: 18px; padding: 12px; color: #655727; background: #fbf7e9; border: 1px solid #f0e5bd; border-radius: 5px; font-size: 10px; line-height: 1.5; }
-.zakat-notice svg { flex: none; color: #9c8030; }
 .form-actions { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-top: 24px; padding-top: 17px; border-top: 1px solid #edf0ee; }
 .primary-button,.secondary-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 39px; padding: 0 14px; color: #fff; background: var(--green); border-radius: 5px; font-size: 11px; font-weight: 700; transition: background .15s, transform .15s; }
 .primary-button:hover:not(:disabled) { background: #104c38; }
@@ -161,10 +159,11 @@ button { font: inherit; }
 .top-entry { min-height: 35px; }
 .secondary-button { color: #516057; background: #f1f4f2; }
 .history-section { overflow: hidden; }
-.table-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 15px 19px; border-bottom: 1px solid #edf0ee; }
+.table-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 15px 19px; border-bottom: 1px solid #edf0ee; }
 .segmented-control.compact { padding: 3px; }
 .segmented-control.compact button { min-height: 30px; padding: 0 10px; }
 .result-count { color: #8a958e; font-size: 10px; }
+.fund-filter { min-height: 30px; padding: 0 8px; color: #45534a; background: #fff; border: 1px solid #dfe5e1; border-radius: 5px; font-size: 11px; }
 .transaction-row { display: flex; align-items: center; gap: 12px; min-height: 73px; padding: 12px 19px; border-bottom: 1px solid #f0f2f1; }
 .transaction-icon { display: grid; width: 34px; height: 34px; flex: none; place-items: center; border-radius: 50%; }
 .transaction-icon.income { color: #178052; background: #eaf5ee; }
@@ -190,8 +189,6 @@ button { font: inherit; }
 .recipient-status { margin-left: auto; font-size: 9px; font-weight: 700; }
 .recipient-status.eligible { color: #278057; }
 .recipient-status.inactive { color: #9a6d58; }
-.recipient-form { display: flex; align-items: flex-end; gap: 10px; margin: 18px 20px 0; }
-.recipient-form .field-label { flex: 1; }
 .admin-settings { margin-top: 18px; }
 .admin-row { gap: 9px; }
 .admin-name { display: flex; flex: 1; flex-direction: column; gap: 3px; color: #45534a; font-size: 11px; }
@@ -288,8 +285,6 @@ button { font: inherit; }
   .transaction-amount strong { font-size: 10px; }
   .correction-button { position: absolute; right: 12px; bottom: 5px; font-size: 9px; }
   .corrected-tag { position: absolute; right: 12px; bottom: 5px; }
-  .recipient-form { align-items: stretch; flex-direction: column; margin-inline: 15px; }
-  .recipient-form .primary-button { align-self: flex-start; }
   .admin-form { grid-template-columns: 1fr; margin-inline: 15px; }
   .admin-form .primary-button { grid-column: auto; }
   .admin-role-label { display: none; }

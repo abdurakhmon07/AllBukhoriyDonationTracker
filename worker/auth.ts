@@ -63,7 +63,8 @@ async function telegramUserId(initData: string, botToken: string): Promise<numbe
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([key, value]) => `${key}=${value}`)
     .join("\n");
-  const secret = new Uint8Array(await sign(encoder.encode(botToken), "WebAppData"));
+  // Telegram spec: secret_key = HMAC-SHA256(key = "WebAppData", data = bot_token).
+  const secret = new Uint8Array(await sign(encoder.encode("WebAppData"), botToken));
   const expected = new Uint8Array(await sign(secret, checkString));
   if (!equalBytes(expected, suppliedHash)) return null;
 
