@@ -129,16 +129,21 @@ app.get("/api/admin/transactions", ...roleGate("owner", "treasurer", "viewer"), 
   const type = context.req.query("type");
   if (month && !isMonth(month)) return context.json({ message: "Month must use YYYY-MM format." }, 400);
   if (type && type !== "income" && type !== "expense") return context.json({ message: "Invalid transaction type." }, 400);
+  // Correction rows are not listed on their own: each original entry carries its
+  // correction (who, when, explanation) so the history reads as one story per entry.
   let query = `
     SELECT t.id, t.type, t.fund_id AS fundId, f.name_uz AS fundName, t.amount, t.method,
-      t.purpose, t.note, t.corrects_id AS correctsId, t.created_at AS createdAt,
+      t.purpose, t.note, t.campaign_id AS campaignId, t.created_at AS createdAt,
       f.name_ru AS fundNameRu, f.name_en AS fundNameEn,
       a.name AS createdBy,
-      EXISTS (SELECT 1 FROM transactions reversal WHERE reversal.corrects_id = t.id) AS hasCorrection
+      correction.id AS correctionId, correction.note AS correctionReason,
+      correction.created_at AS correctedAt, corrector.name AS correctedBy
     FROM transactions t
     JOIN funds f ON f.id = t.fund_id
     JOIN admins a ON a.telegram_id = t.created_by
-    WHERE 1 = 1`;
+    LEFT JOIN transactions correction ON correction.corrects_id = t.id
+    LEFT JOIN admins corrector ON corrector.telegram_id = correction.created_by
+    WHERE t.corrects_id IS NULL`;
   const values: (string | number)[] = [];
   if (month) {
     query += ` AND ${koreaMonth("t.created_at")} = ?`;
@@ -207,8 +212,8 @@ app.post("/api/admin/transactions/:id/correct", ...roleGate("owner", "treasurer"
   const id = Number(context.req.param("id"));
   const body = await context.req.json<{ reason?: unknown }>().catch(() => null);
   const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
-  if (!Number.isSafeInteger(id) || id <= 0 || reason.length < 3) {
-    return context.json({ message: "Provide a valid transaction and correction reason." }, 400);
+  if (!Number.isSafeInteger(id) || id <= 0 || reason.length < 10 || reason.length > 500) {
+    return context.json({ message: "Explain the correction in 10 to 500 characters." }, 400);
   }
   const original = await context.env.DB.prepare(
     "SELECT id, type, fund_id, amount FROM transactions WHERE id = ? AND corrects_id IS NULL",

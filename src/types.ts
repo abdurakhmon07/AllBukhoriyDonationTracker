@@ -68,10 +68,14 @@ export interface Transaction {
   method: "cash" | "bank" | null;
   purpose: string | null;
   note: string | null;
-  correctsId: number | null;
-  hasCorrection: number;
+  campaignId: number | null;
   createdAt: string;
   createdBy: string;
+  /** Set when this entry was corrected: it no longer counts in totals. */
+  correctionId: number | null;
+  correctionReason: string | null;
+  correctedAt: string | null;
+  correctedBy: string | null;
 }
 
 export interface AdminAccount {

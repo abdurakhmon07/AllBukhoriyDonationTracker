@@ -21,21 +21,25 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "./api";
-import { adminMessages, campaignMessages, formatWon, localizeFund, localizeTitle, messages, reportMessages, sourceMessages, weeklyMessages, type Language } from "./i18n";
+import { adminMessages, campaignMessages, correctionMessages, formatWon, localizeFund, localizeTitle, messages, reportMessages, sourceMessages, weeklyMessages, type Language } from "./i18n";
 import type { AdminAccount, Campaign, Fund, Report, Session, Transaction, WeeklyReport } from "./types";
 import { WeeklyCard, WeeklyCreate, WeeklyDetail, WeeklyList } from "./weekly/WeeklyScreens";
 import "./App.css";
 
 type Screen = "home" | "reports" | "campaigns" | "record" | "history" | "settings" | "weekly" | "weeklyNew";
 type EntryType = "income" | "expense";
-type TextSet = (typeof messages)[Language] & (typeof campaignMessages)[Language] & (typeof adminMessages)[Language] & (typeof sourceMessages)[Language] & (typeof reportMessages)[Language] & (typeof weeklyMessages)[Language];
+type TextSet = (typeof messages)[Language] & (typeof campaignMessages)[Language] & (typeof adminMessages)[Language] & (typeof sourceMessages)[Language] & (typeof reportMessages)[Language] & (typeof weeklyMessages)[Language] & (typeof correctionMessages)[Language];
 
 const today = new Date();
 const monthNow = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
 const dateToday = `${monthNow}-${String(today.getDate()).padStart(2, "0")}`;
 
+// Browsers often lack Uzbek month names ("2026 M12"), so they are spelled out here.
+const uzMonths = ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentyabr", "Oktyabr", "Noyabr", "Dekabr"];
+
 function monthLabel(month: string, language: Language) {
   const [year, value] = month.split("-").map(Number);
+  if (language === "uz") return `${uzMonths[value - 1]} ${year}`;
   return new Intl.DateTimeFormat(language, { month: "long", year: "numeric" }).format(new Date(year, value - 1, 1));
 }
 
@@ -45,8 +49,14 @@ const startReportId = (() => {
   return match ? Number(match[1]) : null;
 })();
 
+function fill(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) => (key in values ? String(values[key]) : match));
+}
+
+/** Stored UTC timestamp -> "04.12.2026 20:38" in Korea time, readable in uz/ru/en alike. */
+const koreaDateTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Seoul", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(`${value.replace(" ", "T")}Z`));
+  return koreaDateTime.format(new Date(`${value.replace(" ", "T")}Z`)).replace(/\//g, ".").replace(", ", " ");
 }
 
 function App() {
@@ -69,8 +79,12 @@ function App() {
   const [error, setError] = useState("");
   const [entryType, setEntryType] = useState<EntryType>("income");
   const [correcting, setCorrecting] = useState<Transaction | null>(null);
+  /** The entry just corrected: offers to record the right entry in its place. */
+  const [correctionDone, setCorrectionDone] = useState<Transaction | null>(null);
+  /** A corrected entry whose details pre-fill the New entry form. */
+  const [entryPrefill, setEntryPrefill] = useState<Transaction | null>(null);
 
-  const text = { ...messages[language], ...campaignMessages[language], ...adminMessages[language], ...sourceMessages[language], ...reportMessages[language], ...weeklyMessages[language] };
+  const text = { ...messages[language], ...campaignMessages[language], ...adminMessages[language], ...sourceMessages[language], ...reportMessages[language], ...weeklyMessages[language], ...correctionMessages[language] };
   const isAdmin = Boolean(session?.admin);
   const canWrite = session?.admin?.role === "owner" || session?.admin?.role === "treasurer";
   const isOwner = session?.admin?.role === "owner";
@@ -125,7 +139,9 @@ function App() {
         purpose: String(formData.get("purpose") ?? ""),
         note: String(formData.get("note") ?? ""),
       });
-      setScreen("home");
+      const replacing = entryPrefill !== null;
+      setEntryPrefill(null);
+      setScreen(replacing ? "history" : "home");
       await refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : text.saveError);
@@ -140,7 +156,8 @@ function App() {
     const reason = new FormData(event.currentTarget).get("reason");
     setBusy(true);
     try {
-      await api.correctTransaction(correcting.id, String(reason ?? ""));
+      await api.correctTransaction(correcting.id, String(reason ?? "").trim());
+      setCorrectionDone(correcting);
       setCorrecting(null);
       await refresh();
     } catch (caught) {
@@ -219,8 +236,18 @@ function App() {
     if (next === "weeklyNew" && !canPublishWeekly) return;
     setError("");
     setNotice("");
+    setEntryPrefill(null);
     window.scrollTo(0, 0);
     setScreen(next);
+  }
+
+  function enterReplacement() {
+    if (!correctionDone) return;
+    const original = correctionDone;
+    setCorrectionDone(null);
+    setEntryType(original.type);
+    navigate("record");
+    setEntryPrefill(original);
   }
 
   function openWeekly(id: number) {
@@ -294,7 +321,7 @@ function App() {
           {screen === "weeklyNew" && canPublishWeekly && <PageIntro eyebrow={text.adminRecording} title={correctingWeekly ? text.publishCorrection : text.weeklyNew} description={text.fileStaysOnPhone} />}
           {screen === "weeklyNew" && canPublishWeekly && <WeeklyCreate key={correctingWeekly?.id ?? "new"} correcting={correctingWeekly} language={language} text={text} onPublished={(id, message) => void weeklyPublished(id, message)} onCancel={() => navigate("reports")} />}
           {screen === "campaigns" && <CampaignsScreen campaigns={campaigns} funds={funds} language={language} canManage={Boolean(canWrite)} busy={busy} onCreate={submitCampaign} onClose={closeCampaign} text={text} />}
-          {screen === "record" && canWrite && <RecordScreen funds={funds} campaigns={campaigns} language={language} type={entryType} onType={setEntryType} onSubmit={submitEntry} busy={busy} text={text} />}
+          {screen === "record" && canWrite && <RecordScreen key={entryPrefill?.id ?? "new"} prefill={entryPrefill} funds={funds} campaigns={campaigns} language={language} type={entryType} onType={setEntryType} onSubmit={submitEntry} busy={busy} text={text} />}
           {screen === "history" && isAdmin && <HistoryScreen transactions={transactions} funds={funds} month={month} onMonth={setMonth} language={language} canWrite={Boolean(canWrite)} onCorrect={setCorrecting} text={text} />}
           {screen === "settings" && isOwner && <SettingsScreen admins={admins} onSubmitAdmin={submitAdmin} onAdminActive={setAdminActive} busy={busy} text={text} />}
         </>}
@@ -305,11 +332,20 @@ function App() {
 
     {correcting && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setCorrecting(null); }}>
       <form className="dialog" onSubmit={submitCorrection} aria-labelledby="correction-title">
-        <div className="dialog-head"><div><span className="eyebrow">{text.ledgerCorrection}</span><h2 id="correction-title">{text.reverseEntry}</h2></div><button type="button" className="icon-button" aria-label={text.close} onClick={() => setCorrecting(null)}><X size={19} /></button></div>
-        <p className="dialog-copy">{text.reverseHint} <strong>{formatWon(correcting.amount, language)}</strong>. {text.reverseKeepsRecord}</p>
-        <label className="field-label">{text.correctionReason}<textarea name="reason" required minLength={3} rows={3} placeholder={text.correctionPlaceholder} /></label>
-        <div className="dialog-actions"><button type="button" className="secondary-button" onClick={() => setCorrecting(null)}>{text.cancel}</button><button className="primary-button" disabled={busy}><ReceiptText size={17} />{busy ? text.saving : text.confirmCorrection}</button></div>
+        <div className="dialog-head"><div><span className="eyebrow">{fill(text.entryNumber, { id: correcting.id })}</span><h2 id="correction-title">{text.correctTitle}</h2></div><button type="button" className="icon-button dialog-close" aria-label={text.close} onClick={() => setCorrecting(null)}><X size={19} /></button></div>
+        <div className="correction-summary"><strong className={correcting.type === "income" ? "positive" : ""}>{correcting.type === "income" ? "+" : "−"}{formatWon(correcting.amount, language)}</strong><span>{correcting.purpose || localizeFund({ nameUz: correcting.fundName, nameRu: correcting.fundNameRu, nameEn: correcting.fundNameEn }, language)} · {formatDate(correcting.createdAt)}</span></div>
+        <p className="correction-warning"><CircleAlert size={16} />{text.correctWhatHappens}</p>
+        <label className="field-label correction-reason">{text.correctReasonLabel}<textarea name="reason" required minLength={10} maxLength={500} rows={4} placeholder={text.correctReasonPlaceholder} /><small>{text.correctReasonHint}</small></label>
+        <div className="dialog-actions"><button type="button" className="secondary-button" onClick={() => setCorrecting(null)}>{text.cancel}</button><button className="primary-button" disabled={busy}><ReceiptText size={17} />{busy ? text.saving : text.confirmCorrect}</button></div>
       </form>
+    </div>}
+
+    {correctionDone && <div className="dialog-backdrop" role="presentation">
+      <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="correction-done-title">
+        <div className="dialog-head"><div><span className="eyebrow">{fill(text.entryNumber, { id: correctionDone.id })}</span><h2 id="correction-done-title"><Check size={20} /> {text.correctedDoneTitle}</h2></div></div>
+        <p className="dialog-copy">{text.enterCorrectQuestion}</p>
+        <div className="dialog-actions"><button type="button" className="secondary-button" onClick={() => setCorrectionDone(null)}>{text.later}</button><button type="button" className="primary-button" onClick={enterReplacement}><Plus size={17} />{text.enterCorrect}</button></div>
+      </div>
     </div>}
   </div>;
 }
@@ -385,34 +421,87 @@ function CampaignsScreen({ campaigns, funds, language, canManage, busy, onCreate
   </>;
 }
 
-function RecordScreen({ funds, campaigns, language, type, onType, onSubmit, busy, text }: { funds: Fund[]; campaigns: Campaign[]; language: Language; type: EntryType; onType: (type: EntryType) => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void; busy: boolean; text: TextSet }) {
-  const [selectedFund, setSelectedFund] = useState(String(funds[0]?.id ?? ""));
+function RecordScreen({ funds, campaigns, language, type, onType, onSubmit, busy, text, prefill }: { funds: Fund[]; campaigns: Campaign[]; language: Language; type: EntryType; onType: (type: EntryType) => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void; busy: boolean; text: TextSet; prefill: Transaction | null }) {
+  const [selectedFund, setSelectedFund] = useState(String(prefill?.fundId ?? funds[0]?.id ?? ""));
   const availableCampaigns = campaigns.filter((campaign) => String(campaign.fundId) === selectedFund);
   return <><PageIntro eyebrow={text.adminRecording} title={text.newEntry} description={text.entryDescription} />
+    {prefill && <p className="replace-banner"><CircleAlert size={17} /><span>{fill(text.replacingEntry, { id: prefill.id })}</span></p>}
     <form className="entry-form" onSubmit={onSubmit}>
       <div className="segmented-control" role="group" aria-label={text.entryType}><button type="button" className={type === "income" ? "selected income-selected" : ""} onClick={() => onType("income")}><ArrowDownRight size={17} />{text.income}</button><button type="button" className={type === "expense" ? "selected expense-selected" : ""} onClick={() => onType("expense")}><ArrowUpRight size={17} />{text.expense}</button></div>
       <div className="entry-fields">
-        <label className="field-label amount-field">{text.amountWon}<div className="amount-input"><span>₩</span><input name="amount" type="number" min="1" step="1" inputMode="numeric" placeholder="0" required /></div><small>{text.wholeNumberOnly}</small></label>
+        <label className="field-label amount-field">{text.amountWon}<div className="amount-input"><span>₩</span><input name="amount" type="number" min="1" step="1" inputMode="numeric" placeholder="0" defaultValue={prefill?.amount} required /></div><small>{text.wholeNumberOnly}</small></label>
         <label className="field-label">{text.fund}<select name="fundId" value={selectedFund} onChange={(event) => setSelectedFund(event.target.value)} required>{funds.map((item) => <option value={item.id} key={item.id}>{localizeFund(item, language)}</option>)}</select></label>
-        <label className="field-label">{text.sources}<select name="method" required><option value="cash">{text.cashSource}</option><option value="bank">{text.bankSource}</option></select></label>
-        {type === "income" && availableCampaigns.length > 0 && <label className="field-label">{text.campaignOptional}<select name="campaignId"><option value="">{text.noCampaign}</option>{availableCampaigns.map((campaign) => <option key={campaign.id} value={campaign.id}>{localizeTitle(campaign, language)}</option>)}</select></label>}
-        {type === "expense" && <label className="field-label field-wide">{text.purpose}<input name="purpose" required maxLength={200} placeholder={text.purposePlaceholder} /></label>}
-        <label className="field-label field-wide">{text.noteOptional}<textarea name="note" rows={3} maxLength={500} placeholder={text.notePlaceholder} /></label>
+        <label className="field-label">{text.sources}<select name="method" defaultValue={prefill?.method ?? "cash"} required><option value="cash">{text.cashSource}</option><option value="bank">{text.bankSource}</option></select></label>
+        {type === "income" && availableCampaigns.length > 0 && <label className="field-label">{text.campaignOptional}<select name="campaignId" defaultValue={prefill?.campaignId ?? ""}><option value="">{text.noCampaign}</option>{availableCampaigns.map((campaign) => <option key={campaign.id} value={campaign.id}>{localizeTitle(campaign, language)}</option>)}</select></label>}
+        {type === "expense" && <label className="field-label field-wide">{text.purpose}<input name="purpose" required maxLength={200} placeholder={text.purposePlaceholder} defaultValue={prefill?.purpose ?? ""} /></label>}
+        <label className="field-label field-wide">{text.noteOptional}<textarea name="note" rows={3} maxLength={500} placeholder={text.notePlaceholder} defaultValue={prefill ? fill(text.replacesNote, { id: prefill.id }) : ""} /></label>
       </div>
       <div className="form-actions"><span className="form-safe"><ShieldCheck size={15} />{text.immutableNotice}</span><button className="primary-button" disabled={busy || funds.length === 0}>{busy ? text.saving : <><Check size={17} />{text.saveEntry}</>}</button></div>
     </form>
   </>;
 }
 
+function EntryDetails({ entry, language, canWrite, onCorrect, onClose, text }: { entry: Transaction; language: Language; canWrite: boolean; onCorrect: (transaction: Transaction) => void; onClose: () => void; text: TextSet }) {
+  const fundLabel = localizeFund({ nameUz: entry.fundName, nameRu: entry.fundNameRu, nameEn: entry.fundNameEn }, language);
+  const corrected = entry.correctionId !== null;
+  const method = entry.method === "bank" ? text.bankTransfer : entry.method === "cash" ? text.cash : "";
+  return <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="dialog entry-dialog" role="dialog" aria-modal="true" aria-labelledby="entry-title">
+      <div className="dialog-head"><div><span className="eyebrow">{fill(text.entryNumber, { id: entry.id })}</span><h2 id="entry-title">{corrected ? text.correctionHistory : entry.type === "income" ? text.income : text.expense}</h2></div><button type="button" className="icon-button dialog-close" aria-label={text.close} onClick={onClose}><X size={19} /></button></div>
+      <ol className="entry-timeline">
+        <li>
+          <span className="timeline-dot"><ReceiptText size={15} /></span>
+          <div>
+            {corrected && <span className="timeline-label">{text.originalEntry}</span>}
+            <strong className={`timeline-amount ${entry.type === "income" ? "positive" : ""} ${corrected ? "struck" : ""}`}>{entry.type === "income" ? "+" : "−"}{formatWon(entry.amount, language)}</strong>
+            <dl>
+              <dt>{text.fund}</dt><dd>{fundLabel}{method && ` · ${method}`}</dd>
+              {entry.purpose && <><dt>{text.purpose}</dt><dd>{entry.purpose}</dd></>}
+              {entry.note && <><dt>{text.entryNote}</dt><dd>{entry.note}</dd></>}
+              <dt>{text.recordedBy}</dt><dd>{entry.createdBy} · {formatDate(entry.createdAt)}</dd>
+            </dl>
+          </div>
+        </li>
+        {corrected && <li className="timeline-correction">
+          <span className="timeline-dot"><History size={15} /></span>
+          <div>
+            <span className="timeline-label">{text.correctionStep}</span>
+            <dl>
+              <dt>{text.explanation}</dt><dd className="timeline-reason">{entry.correctionReason}</dd>
+              <dt>{text.correctedByAdmin}</dt><dd>{entry.correctedBy} · {entry.correctedAt ? formatDate(entry.correctedAt) : ""}</dd>
+            </dl>
+          </div>
+        </li>}
+      </ol>
+      {corrected && <p className="correction-note"><ShieldCheck size={15} />{text.notCounted}</p>}
+      <div className="dialog-actions">
+        <button type="button" className="secondary-button" onClick={onClose}>{text.close}</button>
+        {canWrite && !corrected && <button type="button" className="primary-button" onClick={() => { onClose(); onCorrect(entry); }}><ReceiptText size={17} />{text.correct}</button>}
+      </div>
+    </div>
+  </div>;
+}
+
 function HistoryScreen({ transactions, funds, month, onMonth, language, canWrite, onCorrect, text }: { transactions: Transaction[]; funds: Fund[]; month: string; onMonth: (month: string) => void; language: Language; canWrite: boolean; onCorrect: (transaction: Transaction) => void; text: TextSet }) {
   const [filter, setFilter] = useState("all");
   const [fundFilter, setFundFilter] = useState("all");
+  const [opened, setOpened] = useState<Transaction | null>(null);
   const visible = transactions.filter((transaction) => (filter === "all" || transaction.type === filter) && (fundFilter === "all" || String(transaction.fundId) === fundFilter));
   return <><PageIntro eyebrow={text.adminRecording} title={text.transactionHistory} description={text.historyDescription} right={<label className="month-picker"><CalendarDays size={16} /><span>{monthLabel(month, language)}</span><input aria-label={text.selectMonth} type="month" value={month} onChange={(event) => onMonth(event.target.value)} /></label>} />
     <section className="data-section history-section"><div className="table-toolbar"><div className="segmented-control compact" role="group" aria-label={text.filterType}><button className={filter === "all" ? "selected" : ""} onClick={() => setFilter("all")}>{text.all}</button><button className={filter === "income" ? "selected income-selected" : ""} onClick={() => setFilter("income")}>{text.income}</button><button className={filter === "expense" ? "selected expense-selected" : ""} onClick={() => setFilter("expense")}>{text.expense}</button></div><select className="fund-filter" aria-label={text.fund} value={fundFilter} onChange={(event) => setFundFilter(event.target.value)}><option value="all">{text.allFunds}</option>{funds.map((fund) => <option key={fund.id} value={fund.id}>{localizeFund(fund, language)}</option>)}</select><span className="result-count">{visible.length} {text.entries}</span></div>
-      <div className="transaction-list">{visible.map((transaction) => { const fundLabel = localizeFund({ nameUz: transaction.fundName, nameRu: transaction.fundNameRu, nameEn: transaction.fundNameEn }, language); return <article className="transaction-row" key={transaction.id}><span className={`transaction-icon ${transaction.type}`}>{transaction.type === "income" ? <ArrowDownRight size={18} /> : <ArrowUpRight size={18} />}</span><div className="transaction-description"><strong>{transaction.purpose || (transaction.correctsId ? `${text.correction} #${transaction.correctsId}` : fundLabel)}</strong><span>{fundLabel} · {formatDate(transaction.createdAt)} · {transaction.createdBy}</span>{transaction.note && <small>{transaction.note}</small>}</div><div className="transaction-amount"><strong className={transaction.type === "income" ? "positive" : ""}>{transaction.type === "income" ? "+" : "−"}{formatWon(transaction.amount, language)}</strong><span>{transaction.correctsId ? text.correction : transaction.method === "bank" ? text.bankTransfer : transaction.method === "cash" ? text.cash : text.reversal}</span></div>{canWrite && !transaction.correctsId && !transaction.hasCorrection && <button className="text-button correction-button" onClick={() => onCorrect(transaction)}>{text.correct}</button>}{transaction.hasCorrection && <span className="corrected-tag"><Check size={13} />{text.corrected}</span>}</article>; })}{visible.length === 0 && <div className="empty-cell">{text.noTransactions}</div>}</div>
+      <div className="transaction-list">{visible.map((transaction) => {
+        const fundLabel = localizeFund({ nameUz: transaction.fundName, nameRu: transaction.fundNameRu, nameEn: transaction.fundNameEn }, language);
+        const corrected = transaction.correctionId !== null;
+        return <button type="button" className={`transaction-row ${corrected ? "is-corrected" : ""}`} key={transaction.id} onClick={() => setOpened(transaction)}>
+          <span className={`transaction-icon ${transaction.type}`}>{transaction.type === "income" ? <ArrowDownRight size={18} /> : <ArrowUpRight size={18} />}</span>
+          <span className="transaction-description"><strong>{transaction.purpose || fundLabel}</strong><span>{fundLabel} · {formatDate(transaction.createdAt)} · {transaction.createdBy}</span>{corrected ? <small className="corrected-reason">{transaction.correctionReason}</small> : transaction.note && <small>{transaction.note}</small>}</span>
+          <span className="transaction-amount"><strong className={transaction.type === "income" && !corrected ? "positive" : ""}>{transaction.type === "income" ? "+" : "−"}{formatWon(transaction.amount, language)}</strong>{corrected ? <span className="corrected-tag"><History size={12} />{text.corrected}</span> : <span>{transaction.method === "bank" ? text.bankTransfer : text.cash}</span>}</span>
+          <ChevronRight size={16} className="transaction-chevron" />
+        </button>;
+      })}{visible.length === 0 && <div className="empty-cell">{text.noTransactions}</div>}</div>
       <div className="history-footer"><ShieldCheck size={15} />{text.historyImmutable}</div>
     </section>
+    {opened && <EntryDetails entry={opened} language={language} canWrite={canWrite} onCorrect={onCorrect} onClose={() => setOpened(null)} text={text} />}
   </>;
 }
 

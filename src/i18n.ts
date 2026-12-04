@@ -136,3 +136,27 @@ export function formatWeek(startDate: string, endDate: string, language: Languag
   const format = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
   return typeof format.formatRange === "function" ? format.formatRange(start, end) : `${format.format(start)} – ${format.format(end)}`;
 }
+
+export const correctionMessages = {
+  uz: {
+    correctTitle: "Yozuvni tuzatish", correctWhatHappens: "Bu yozuv kirim va chiqim jamlariga endi qo'shilmaydi. Asl yozuv va tushuntirishingiz tarixda saqlanadi — hech narsa o'chirilmaydi.",
+    correctReasonLabel: "Tushuntirish (majburiy)", correctReasonHint: "Jamoat ishonchi uchun nima xato bo'lganini aniq yozing (kamida 10 ta belgi).", correctReasonPlaceholder: "Masalan: 50 000 o'rniga 500 000 deb yozib yuborilgan",
+    confirmCorrect: "Tuzatishni tasdiqlash", correctedDoneTitle: "Yozuv tuzatildi", enterCorrectQuestion: "To'g'ri yozuvni hozir kiritasizmi? Eski ma'lumotlar oldindan to'ldiriladi, faqat xatoni to'g'rilaysiz.",
+    enterCorrect: "To'g'ri yozuvni kiritish", later: "Keyinroq", replacingEntry: "№{id} tuzatilgan yozuv o'rniga yangi yozuv. Ma'lumotlarni tekshirib, xatoni to'g'rilang.", replacesNote: "№{id} tuzatilgan yozuv o'rniga",
+    correctionHistory: "Tuzatish tarixi", originalEntry: "Asl yozuv", correctionStep: "Tuzatish", recordedBy: "Kiritgan", correctedByAdmin: "Tuzatgan", explanation: "Tushuntirish", entryNote: "Izoh", notCounted: "Bu yozuv kirim va chiqim jamlariga qo'shilmaydi. Ikkala yozuv ham o'zgartirilmagan holda saqlanadi.", entryNumber: "Yozuv №{id}",
+  },
+  ru: {
+    correctTitle: "Исправить запись", correctWhatHappens: "Эта запись больше не будет учитываться в итогах поступлений и расходов. Исходная запись и ваше объяснение останутся в истории — ничего не удаляется.",
+    correctReasonLabel: "Объяснение (обязательно)", correctReasonHint: "Ради доверия общины точно напишите, в чём была ошибка (не менее 10 символов).", correctReasonPlaceholder: "Например: вместо 50 000 записали 500 000",
+    confirmCorrect: "Подтвердить исправление", correctedDoneTitle: "Запись исправлена", enterCorrectQuestion: "Ввести правильную запись сейчас? Старые данные будут подставлены — исправьте только ошибку.",
+    enterCorrect: "Ввести правильную запись", later: "Позже", replacingEntry: "Новая запись вместо исправленной №{id}. Проверьте данные и исправьте ошибку.", replacesNote: "Вместо исправленной записи №{id}",
+    correctionHistory: "История исправления", originalEntry: "Исходная запись", correctionStep: "Исправление", recordedBy: "Внёс", correctedByAdmin: "Исправил", explanation: "Объяснение", entryNote: "Примечание", notCounted: "Эта запись не учитывается в итогах. Обе записи хранятся без изменений.", entryNumber: "Запись №{id}",
+  },
+  en: {
+    correctTitle: "Correct this entry", correctWhatHappens: "This entry will no longer count in the income and expense totals. The original entry and your explanation stay in the history — nothing is deleted.",
+    correctReasonLabel: "Explanation (required)", correctReasonHint: "For the community's trust, say exactly what was wrong (at least 10 characters).", correctReasonPlaceholder: "For example: entered 500,000 instead of 50,000",
+    confirmCorrect: "Confirm correction", correctedDoneTitle: "Entry corrected", enterCorrectQuestion: "Enter the correct entry now? The old details are filled in for you, so you only fix the mistake.",
+    enterCorrect: "Enter the correct entry", later: "Later", replacingEntry: "New entry replacing corrected entry #{id}. Check the details and fix the mistake.", replacesNote: "Replaces corrected entry #{id}",
+    correctionHistory: "Correction history", originalEntry: "Original entry", correctionStep: "Correction", recordedBy: "Recorded by", correctedByAdmin: "Corrected by", explanation: "Explanation", entryNote: "Note", notCounted: "This entry is not counted in the totals. Both records are kept unchanged.", entryNumber: "Entry #{id}",
+  },
+} as const;
